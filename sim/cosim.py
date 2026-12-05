@@ -39,8 +39,11 @@ class CoSim:
         path = os.path.join(build_mjcf.OUT_DIR, f"hand_{scene}.xml")
         if rebuild or not os.path.exists(path):
             os.makedirs(build_mjcf.OUT_DIR, exist_ok=True)
-            with open(path, "w") as fh:
+            # write-then-rename: parallel benchmark processes may rebuild the same scene at once
+            tmp = f"{path}.{os.getpid()}.tmp"
+            with open(tmp, "w") as fh:
                 fh.write(build_mjcf.build(scene, obj_pos))
+            os.replace(tmp, path)
         self.scene = scene
         self.m = mujoco.MjModel.from_xml_path(path)
         self.d = mujoco.MjData(self.m)
@@ -129,6 +132,7 @@ class CoSim:
             counts = self.sensors.motor_counts(theta_m)
             self.q_meas = self.sensors.joint_angles(d.qpos[self.hinge_qadr])
             fw.spring_est = self.spring_map @ self.q_meas
+            fw.v_bus_meas = round(self.bus.v / (16.5 / 4096)) * (16.5 / 4096)
             fw.position_tick(counts, P.CONTROL_DT)
             f_true = d.sensordata[self.tactile_adr]
             self.tactile = self.sensors.tactile(f_true, P.CONTROL_DT)

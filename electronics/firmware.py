@@ -65,6 +65,9 @@ class Firmware:
         self.T_h_est = np.full(n, P.AMBIENT_C)
         self.derate = np.ones(n)
         self.enabled = True
+        self.v_bus_meas = P.PSU_VOLTAGE
+        self.i_bus_budget = 0.85 * P.PSU_CURRENT_LIMIT - P.LOGIC_CURRENT   # A available to the motors
+        self.bus_scale = 1.0
         self.spring_est = np.zeros(n)        # cable load the return springs need (N), from joint encoders
         self.use_jit = True
 
@@ -100,6 +103,7 @@ class Firmware:
                                    self.rth_wh, self.rth_ha, self.C_w, self.C_h, self.t_max, self.i_peak,
                                    self.i_cont, self.derate, self.eta, self.Kt, self.omega_est, self.enabled,
                                    P.COPPER_ALPHA, P.AMBIENT_C)
+            self.bus_budget()
             return
         x = self.position_from_counts(counts)
         v_raw = (x - self.x_prev) / dt
@@ -133,6 +137,25 @@ class Firmware:
 
         i = F / (self.eta * self.k * self.Kt)
         self.i_ref = np.clip(i, -i_lim, i_lim) if self.enabled else np.zeros(self.n)
+        self.bus_budget()
+
+    def bus_budget(self):
+        """Keep the predicted supply current under budget.
+
+        Each channel's bus current is about duty * i = i * (R i + Ke w) / V_bus. When the sum
+        would exceed the budget, the channels that are DRAWING power (motoring) are scaled back
+        together; channels holding a stalled grip draw little and are barely touched, and
+        regenerating channels are left alone."""
+        v = max(self.v_bus_meas, 6.0)
+        p = self.i_ref * (self.R * self.i_ref + self.Kt * self.omega_est)
+        motoring = p > 0
+        i_bus = p[motoring].sum() / v
+        self.bus_scale = 1.0
+        if i_bus > self.i_bus_budget:
+            # power scales ~ s^2 for the resistive part and ~ s for back-EMF: solve conservatively
+            s = self.i_bus_budget / i_bus
+            self.bus_scale = s
+            self.i_ref = np.where(motoring, self.i_ref * s, self.i_ref)
 
     def current_tick(self, i_meas, v_bus_meas, dt):
         e = self.i_ref - i_meas

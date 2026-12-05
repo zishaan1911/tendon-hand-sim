@@ -5,6 +5,8 @@ Seventh Axis Hand - simulation entry point.
   python run.py record [demo]     offline run -> output/<demo>/: telemetry.npz, dashboard.png, blender.json
   python run.py specs             print the actuator/electronics budget
   python run.py bench [demo...]   score every demo (grasp held, slip, forces, chatter, power, heat)
+  python run.py report            engineering design report -> output/design/report.md
+  python run.py replay <motion.json>   re-run a saved teleop session offline at full fidelity
   python run.py teleop [--source camera|synth] [--scene teleop|showcase]
                                   drive the hand with your own hand through the webcam
 
@@ -190,6 +192,13 @@ if __name__ == "__main__":
             i = args.index("--label"); label = args[i + 1]; del args[i:i + 2]
         bench_main(args or None, label=label)
         sys.exit(0)
+    if cmd == "report":
+        from tools.design_report import main as report_main
+        report_main()
+        sys.exit(0)
+    if cmd == "replay":
+        from teleop.replay import main as replay_main
+        sys.exit(replay_main(sys.argv[2:]))
     if cmd == "teleop":
         from teleop.app import main as teleop_main
         sys.exit(teleop_main(sys.argv[2:]))

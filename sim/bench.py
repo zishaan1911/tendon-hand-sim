@@ -38,11 +38,28 @@ def _highpass_rms(x, dt, f_lo=50.0):
     return float(np.sqrt(np.mean(y ** 2)))
 
 
-def run_one(demo, hz=20000, seed=0):
+def perturb(sim, rng, demo):
+    """Monte-Carlo variation of the things a real setup never gets exactly right."""
+    import mujoco
+    m = sim.m
+    if sim.obj_body >= 0:
+        jid = m.body_jntadr[sim.obj_body]
+        adr = m.jnt_qposadr[jid]
+        sim.d.qpos[adr:adr + 2] += rng.uniform(-0.004, 0.004, 2)          # placement +/- 4 mm
+        m.body_mass[sim.obj_body] *= rng.uniform(0.85, 1.15)              # mass +/- 15 %
+        for g in range(m.ngeom):
+            if m.geom_bodyid[g] == sim.obj_body:
+                m.geom_friction[g, 0] *= rng.uniform(0.85, 1.15)        # friction +/- 15 %
+        mujoco.mj_forward(m, sim.d)
+
+
+def run_one(demo, hz=20000, seed=0, mc=False):
     import mujoco
     from sim.cosim import CoSim
     from sim.motion import HumanPlayer
     sim = CoSim(demo, current_loop_hz=hz, seed=seed)
+    if mc:
+        perturb(sim, np.random.default_rng(1000 + seed), demo)
     player = HumanPlayer(sim, demo)
     m = sim.m
     hand_bodies = set(range(m.body("carpal").id, m.nbody)) - ({sim.obj_body} if sim.obj_body >= 0 else set())
@@ -96,6 +113,31 @@ def table(rows):
     return "\n".join(lines)
 
 
+def _mc(args):
+    demo, seed = args
+    r = run_one(demo, hz=10000, seed=seed, mc=True)
+    r["seed"] = seed
+    return r
+
+
+def monte_carlo(demos=("ball", "can", "egg"), n=12):
+    """Grasp success rate and load spread under perturbation (10 kHz current loop to save time)."""
+    jobs = [(d, s) for d in demos for s in range(n)]
+    with ProcessPoolExecutor(max_workers=os.cpu_count() or 2) as ex:
+        rows = list(ex.map(_mc, jobs))
+    summary = {}
+    for d in demos:
+        rr = [r for r in rows if r["demo"] == d]
+        loads = np.array([r["peak_load_N"] for r in rr])
+        summary[d] = {"n": len(rr), "success": sum(r["held"] for r in rr) / len(rr),
+                      "peak_load_N_mean": round(float(loads.mean()), 1), "peak_load_N_max": round(float(loads.max()), 1),
+                      "slip_mm_max": max((r["slip_mm"] or 0) for r in rr),
+                      "failed_seeds": [r["seed"] for r in rr if not r["held"]]}
+        print(f"{d:5s} success {summary[d]['success'] * 100:5.1f} %  peak load {summary[d]['peak_load_N_mean']:6.1f} N "
+              f"(max {summary[d]['peak_load_N_max']:6.1f})  worst slip {summary[d]['slip_mm_max']} mm  failed {summary[d]['failed_seeds']}")
+    return summary, rows
+
+
 def main(demos=None, out=None, label=""):
     from sim.demos import DEMOS
     demos = demos or [d for d in DEMOS if d != "showcase_upright"]
@@ -117,6 +159,12 @@ def main(demos=None, out=None, label=""):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
+    if args and args[0] == "mc":
+        n = int(args[1]) if len(args) > 1 else 12
+        summ, rows = monte_carlo(n=n)
+        os.makedirs(os.path.join(HERE, "output"), exist_ok=True)
+        json.dump({"summary": summ, "rows": rows}, open(os.path.join(HERE, "output", "bench_mc.json"), "w"), indent=1)
+        sys.exit(0)
     label = ""
     if "--label" in args:
         i = args.index("--label"); label = args[i + 1]; del args[i:i + 2]

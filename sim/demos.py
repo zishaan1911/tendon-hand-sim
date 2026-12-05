@@ -51,6 +51,7 @@ CUP = merge(curl(15, 20), {"thumb_rot": 35, "thumb_mcp": 10})
 G_BALL = {"fingers": 25, "thumb": 35}
 G_CAN = {"fingers": 60, "thumb": 70}
 G_EGG = {"fingers": 12, "thumb": 14}
+FULL = {"all": 1000.0}                  # hardware peak on every channel
 POWER_PRE = merge(curl(25, 25), {"thumb_rot": 80, "thumb_flex": 0})
 POWER = merge(curl(90, 100, 75), {"thumb_rot": 85, "thumb_flex": 30, "thumb_mcp": 40, "thumb_ip": 40})
 TRIPOD_PRE = merge(curl(45, 10, 0, ("index", "middle")), curl(70, 80, None, ("ring", "little")),
@@ -129,6 +130,12 @@ DEMOS = {
         K(1.5, POWER, "hold", flim=G_CAN),
         K(0.7, OPEN, "release"),
         K(1.0, RELAXED, ""),
+    ],
+    # power-supply stress test: everything snaps open/closed as fast as the motors allow
+    "stress": [
+        K(0.12, FIST, "snap fist", flim=FULL), K(0.12, merge(OPEN, SPREAD, {"wrist_flex": 40}), "snap open", flim=FULL),
+        K(0.12, FIST, "", flim=FULL), K(0.12, merge(OPEN, SPREAD, {"wrist_flex": -40, "wrist_dev": 20}), "", flim=FULL),
+        K(0.12, FIST, "", flim=FULL), K(0.12, OPEN, "", flim=FULL), K(0.5, RELAXED, "rest"),
     ],
     "egg": [
         K(0.6, CUP, "egg in the palm"),

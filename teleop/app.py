@@ -5,6 +5,7 @@ Webcam teleoperation of the simulated hand.
     python run.py teleop --scene showcase    webcam, hand on its stand (no gantry, no objects)
     python run.py teleop --source synth      no camera: a scripted synthetic user drives it
     python run.py teleop --headless --source synth --seconds 20 --video out.mp4   (offline check)
+    python run.py teleop --save-motion my_session.json    then:  python run.py replay my_session.json
 
 Hold your hand up to the laptop camera, palm toward the screen, fingers up. The first second
 it sees your hand becomes the neutral pose (robot palm-down, wrist straight, gantry at home);
@@ -68,6 +69,7 @@ class TeleopController:
         self.grip = grip
         self.last_obs_t = None
         self.last = None                     # last Retarget
+        self.motion = []                     # recorded targets, for run.py replay
         self.pose = {}
         acts = sim.acts
         self.finger_idx = [i for i, a in enumerate(acts) if a.kind == "tendon" and not a.name.startswith("thumb")]
@@ -105,7 +107,25 @@ class TeleopController:
         self.x_target = self.sim.joint_targets_to_x(pose)
         if self.has_gantry and self.follow_pos:
             self.gantry_target = np.clip(r.move, self.gantry_lo, self.gantry_hi)
+        self.motion.append({"t": round(float(self.sim.time), 4), "pose": {k: round(float(v), 5) for k, v in pose.items()},
+                            "roll": round(self.roll_target, 5), "gantry": [round(float(g), 5) for g in self.gantry_target],
+                            "grip": self.grip})
         return r
+
+    def set_targets(self, pose, roll=None, gantry=None):
+        """Drive the controller directly (replay of a saved session)."""
+        self.pose = dict(pose)
+        self.x_target = self.sim.joint_targets_to_x(self.pose)
+        if roll is not None:
+            self.roll_target = roll
+        if gantry is not None and self.has_gantry:
+            self.gantry_target = np.clip(np.asarray(gantry, float), self.gantry_lo, self.gantry_hi)
+
+    def save_motion(self, path, scene):
+        import json
+        with open(path, "w") as fh:
+            json.dump({"scene": scene, "frames": self.motion}, fh, separators=(",", ":"))
+        print(f"saved {len(self.motion)} frames of motion -> {path}")
 
     def tick(self, dt):
         """Called every physics step: critically damped 2nd-order reference filter (continuous
@@ -166,7 +186,7 @@ def hud_lines(ctl, sim, tracker, rt_factor, extra=""):
     return lines
 
 
-def run_live(scene="teleop", source="camera", camera=0, hz=10000, record=None):
+def run_live(scene="teleop", source="camera", camera=0, hz=10000, record=None, save_motion=None):
     import cv2
     import mujoco
     import mujoco.viewer
@@ -287,10 +307,12 @@ def run_live(scene="teleop", source="camera", camera=0, hz=10000, record=None):
     if writer is not None:
         writer.close()
         print(f"wrote {record}")
+    if save_motion:
+        ctl.save_motion(save_motion, scene)
     cv2.destroyAllWindows()
 
 
-def run_headless(scene="teleop", seconds=20.0, video=None, hz=20000, verbose=True):
+def run_headless(scene="teleop", seconds=20.0, video=None, hz=20000, verbose=True, save_motion=None):
     """Offline run with the scripted synthetic user: deterministic, for tests and videos.
     Returns a dict of metrics."""
     import mujoco
@@ -341,6 +363,8 @@ def run_headless(scene="teleop", seconds=20.0, video=None, hz=20000, verbose=Tru
     wall = time.perf_counter() - t0
     if writer is not None:
         writer.close()
+    if save_motion:
+        ctl.save_motion(save_motion, scene)
     out = {"realtime_factor": seconds / wall, "mean_mcp_err_deg": float(np.degrees(np.median(errs[30:]))) if len(errs) > 30 else None,
            "max_lift_mm": {k: round(v * 1000, 1) for k, v in max_h.items()},
            "bus_min_V": float(sim.tel.arrays()["v_bus"].min()), "T_w_max": float(sim.motors.T_w.max())}
@@ -357,14 +381,15 @@ def main(argv):
     ap.add_argument("--camera", type=int, default=0, help="camera index")
     ap.add_argument("--hz", type=int, default=10000, help="current-loop rate of the co-simulation")
     ap.add_argument("--record", help="also write an mp4 of the session (sim view + camera inset)")
+    ap.add_argument("--save-motion", help="save the session's targets to a JSON file (replay with run.py replay)")
     ap.add_argument("--headless", action="store_true", help="no windows (synthetic source only)")
     ap.add_argument("--seconds", type=float, default=20.0)
     ap.add_argument("--video", help="headless: write an mp4")
     a = ap.parse_args(argv)
     if a.headless:
-        run_headless(a.scene, a.seconds, a.video)
+        run_headless(a.scene, a.seconds, a.video, save_motion=a.save_motion)
     else:
-        run_live(a.scene, a.source, a.camera, a.hz, a.record)
+        run_live(a.scene, a.source, a.camera, a.hz, a.record, a.save_motion)
 
 
 if __name__ == "__main__":
