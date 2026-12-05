@@ -425,7 +425,7 @@ def scene_objects(scene, obj_pos=None):
         pos = (0.095, -0.006, pad_top + a + 0.002)
         body = (f'<geom name="egg" class="obj" type="ellipsoid" size="{f(c, a, a)}" mass="0.058" '
                 f'material="egg" friction="0.55 0.01 0.001"/>')
-    elif scene == "teleop":
+    elif is_gantry_scene(scene):
         return teleop_objects(), ""
     else:
         return "", ""
@@ -442,6 +442,11 @@ def scene_objects(scene, obj_pos=None):
 # Gantry that carries the forearm in the teleop scene (stands in for a robot arm):
 # travel relative to the home pose (hand palm-down, 0.20 m above the table).
 GANTRY_RANGE = {"x": (-0.12, 0.25), "y": (-0.25, 0.25), "z": (-0.19, 0.10)}
+
+
+def is_gantry_scene(scene):
+    """teleop and every pick_* demo share the table-top scene with the forearm on a gantry."""
+    return scene == "teleop" or scene.startswith("pick")
 
 
 def teleop_objects():
@@ -507,7 +512,7 @@ def build(scene="showcase", obj_pos=None):
         forearm_frame = f'pos="0 0 {fz:.4f}" quat="0.7071068 0 -0.7071068 0"'
         stand_xml = (f'<geom type="cylinder" fromto="0 0 0 0 0 0.021" size="0.105" material="graphite" {VIS}/>'
                      f'<geom type="cylinder" fromto="0 0 0.021 0 0 {UPRIGHT_MOUNT_Z - 0.002}" size="0.03" material="graphite" {VIS}/>')
-    elif scene == "teleop":
+    elif is_gantry_scene(scene):
         forearm_frame = f'pos="0 0 {mount_z}" gravcomp="1"'
         stand_xml = ""
     else:
@@ -516,7 +521,7 @@ def build(scene="showcase", obj_pos=None):
                      f'<geom type="cylinder" fromto="{STAND_X} 0 0 {STAND_X} 0 0.008" size="0.06" material="graphite" {VIS}/>'
                      f'<geom type="cylinder" fromto="{STAND_X + 0.020} 0 {mount_z} {FOREARM_X0} 0 {mount_z}" size="0.026" material="graphite" {VIS}/>')
     gantry_joints, gantry_acts = "", ""
-    if scene == "teleop":
+    if is_gantry_scene(scene):
         gantry_joints = "\n".join(
             f'      <joint name="gantry_{a}" type="slide" axis="{ax}" range="{f(*GANTRY_RANGE[a])}" damping="40" armature="1.0"/>'
             for a, ax in (("x", "1 0 0"), ("y", "0 1 0"), ("z", "0 0 1")))

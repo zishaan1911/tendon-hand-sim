@@ -87,6 +87,7 @@ def run_one(demo, hz=20000, seed=0, mc=False):
            "Tw_max": round(float(T["T_w"].max()), 1), "self_mm": round(-worst * 1000, 2),
            "peak_tip_N": round(float(T["tactile"].max()), 1)}
     fingers = [i for i, a in enumerate(sim.acts) if a.kind == "tendon"]
+    res["reflexes"] = int(sim.fw.reflex_count)
     res["chatter_N"] = round(_highpass_rms(T["F"][:, fingers], float(np.median(np.diff(t)))), 2)
     if sim.obj_body >= 0:
         t_rel = next((t0_ for k, t0_ in zip(player.keys, player.t0) if "release" in k["label"]), player.duration)
@@ -102,7 +103,7 @@ def run_one(demo, hz=20000, seed=0, mc=False):
     return res
 
 
-COLS = ["demo", "held", "drop_mm", "slip_mm", "peak_tip_N", "peak_load_N", "chatter_N", "bus_min_V", "E_J", "Tw_max", "self_mm", "wall_s"]
+COLS = ["demo", "reflexes", "held", "drop_mm", "slip_mm", "peak_tip_N", "peak_load_N", "chatter_N", "bus_min_V", "E_J", "Tw_max", "self_mm", "wall_s"]
 
 
 def table(rows):

@@ -52,6 +52,10 @@ class HumanPlayer:
         t, times, X, FL, R = 0.0, [0.0], [sim.x0.copy()], [], []
         roll = float(np.degrees(sim.d.ctrl[sim.roll_id]))
         R.append(roll)
+        import mujoco
+        self.gantry_ids = [mujoco.mj_name2id(sim.m, mujoco.mjtObj.mjOBJ_ACTUATOR, f"gantry_{a}") for a in "xyz"]
+        g = np.zeros(3)
+        G = [g.copy()]
         for k in self.keys:
             t += k["T"]
             times.append(t)
@@ -64,6 +68,9 @@ class HumanPlayer:
             FL.append(fl)
             roll = roll if k["roll"] is None else k["roll"]
             R.append(roll)
+            if k.get("gantry") is not None:
+                g = np.asarray(k["gantry"], float)
+            G.append(g.copy())
         self.t0 = list(np.array(times[:-1]))
         self.duration = times[-1]
         self.FL = FL
@@ -78,6 +85,8 @@ class HumanPlayer:
         self.tmax = times[-1] + lags
         self.x_first, self.x_last = X[0], X[-1]
         self.roll_spline = PchipInterpolator(times, np.array(R), extrapolate=True)
+        self.gantry_spline = PchipInterpolator(times, np.array(G), axis=0, extrapolate=True)
+        self.has_gantry = all(i >= 0 for i in self.gantry_ids) and np.any(np.array(G) != 0)
         # idle drift: three slow sinusoids per actuator, ~0.4 deg at a finger joint
         rng = np.random.default_rng(seed)
         self.drift_f = rng.uniform(0.15, 0.6, (n, 3))
@@ -125,5 +134,8 @@ class HumanPlayer:
         fw = self.sim.fw
         fw.x_ref, fw.v_ref = self._x(t)
         fw.set_force_limit(self.FL[i])
-        self.sim.set_roll(float(self.roll_spline(min(max(t, 0.0), self.duration))))
+        tc = min(max(t, 0.0), self.duration)
+        self.sim.set_roll(float(self.roll_spline(tc)))
+        if self.has_gantry:
+            self.sim.d.ctrl[self.gantry_ids] = self.gantry_spline(tc)
         return i

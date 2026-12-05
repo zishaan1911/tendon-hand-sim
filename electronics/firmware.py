@@ -10,6 +10,7 @@ Loops per channel:
                           force limit -> current reference (with thermal derating)
   20 kHz current loop    PI + back-EMF feed-forward -> PWM duty
 """
+import os
 import numpy as np
 
 from hand import params as P
@@ -65,6 +66,14 @@ class Firmware:
         self.T_h_est = np.full(n, P.AMBIENT_C)
         self.derate = np.ones(n)
         self.enabled = True
+        self.REFLEX_BOOST = 1.5
+        self.reflex_gain = 1.0
+        self.reflex_level = 0.0
+        self.reflex_count = 0
+        # measured in sim/bench.py mc: no change in grasp success, +4 N peak egg load -> off by default
+        self.reflex_enabled = os.environ.get("HAND_REFLEX") is not None
+        self._reflex_refractory = 0.0
+        self._tac_slow = np.zeros(5)
         self.v_bus_meas = P.PSU_VOLTAGE
         self.i_bus_budget = 0.85 * P.PSU_CURRENT_LIMIT - P.LOGIC_CURRENT   # A available to the motors
         self.bus_scale = 1.0
@@ -81,9 +90,30 @@ class Firmware:
         """Allowed cable-force range. The grip limit is a CONTACT force: the firmware adds its
         estimate of the return-spring load (from the joint encoders) so a gentle limit still
         curls the finger, and the contact force stays near the limit whatever the posture."""
-        hi = np.minimum(self.f_limit + np.maximum(self.spring_est, 0.0), self.f_limit_hw)
+        hi = np.minimum(self.f_limit * self.reflex_gain + np.maximum(self.spring_est, 0.0), self.f_limit_hw)
         lo = -self.f_limit
         return np.ascontiguousarray(hi, float), np.ascontiguousarray(lo, float)
+
+    def slip_reflex(self, tactile, dt):
+        """Fingertip slip reflex (1 kHz, on the load-cell readings the MCU already has).
+
+        A loaded fingertip whose force collapses fast (> 35 % within ~40 ms) is the signature of
+        an object starting to slide out. Like the human grip reflex (~70 ms), the firmware then
+        raises every grip limit by REFLEX_BOOST and lets it decay over ~1.5 s. Only acts while a
+        grip limit is in force (below the hardware peak), never during free motion."""
+        a = dt / 0.040
+        self._tac_slow += a * (tactile - self._tac_slow)
+        loaded = self._tac_slow > 3.0
+        drop = loaded & (tactile < 0.65 * self._tac_slow)
+        # a grip is in force and the hand is not being opened on purpose (release, gesture)
+        gripping = np.any(self.f_limit < 0.9 * self.f_limit_hw) and float(np.min(self.v_ref[:13])) > -0.002
+        if gripping and np.any(drop) and self._reflex_refractory <= 0:
+            self.reflex_level = 1.0
+            self.reflex_count += 1
+            self._reflex_refractory = 0.3
+        self._reflex_refractory -= dt
+        self.reflex_level *= np.exp(-dt / 1.5)
+        self.reflex_gain = 1.0 + (self.REFLEX_BOOST - 1.0) * self.reflex_level
 
     def set_force_limit(self, f):
         self.f_limit = np.minimum(np.asarray(f, float), self.f_limit_hw)

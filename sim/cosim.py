@@ -136,6 +136,8 @@ class CoSim:
             fw.position_tick(counts, P.CONTROL_DT)
             f_true = d.sensordata[self.tactile_adr]
             self.tactile = self.sensors.tactile(f_true, P.CONTROL_DT)
+            if fw.reflex_enabled:
+                fw.slip_reflex(self.tactile, P.CONTROL_DT)
             if (self._step_count // self._ctrl_every) % self.log_every == 0:
                 self._log()
 

@@ -60,8 +60,9 @@ TRIPOD = merge(curl(80, 30, 15, ("index", "middle")), curl(70, 80, None, ("ring"
                {"thumb_rot": 92, "thumb_flex": 15, "thumb_mcp": 10, "thumb_ip": 10})
 
 
-def K(T, pose, label="", flim=None, roll=None):
-    return dict(T=T, pose=pose, label=label, flim=flim or {}, roll=roll)
+def K(T, pose, label="", flim=None, roll=None, gantry=None):
+    """gantry: (x, y, z) offset of the forearm carriage in metres (teleop/pick scenes only)."""
+    return dict(T=T, pose=pose, label=label, flim=flim or {}, roll=roll, gantry=gantry)
 
 
 DEMOS = {
@@ -148,6 +149,37 @@ DEMOS = {
         K(0.6, CUP, ""),
     ],
 }
+
+
+# ---------------------------------------------------------------- pick-and-place (gantry scene)
+# Gantry offsets (m) from the home pose (palm-down, palm pad 0.18 m above the table). Objects
+# and the tray are laid out in hand/build_mjcf.py:teleop_objects.
+PICK_PRE = merge(curl(10, 15), SPREAD, {"thumb_rot": 70, "thumb_flex": -10})
+TRAY = (-0.105, 0.006)
+
+
+def pick_and_place(obj_xy, z_grasp, grasp, flim, pre=PICK_PRE, label="", x_off=0.085, y_off=0.006, z_place=None):
+    gx, gy = obj_xy[0] - x_off, obj_xy[1] + y_off
+    tx, ty = TRAY
+    z_place = z_grasp if z_place is None else z_place
+    return [
+        K(0.8, OPEN, f"reach for the {label}", gantry=(gx, gy, -0.03)),
+        K(0.6, pre, "pre-shape", gantry=(gx, gy, z_grasp + 0.03)),
+        K(0.6, pre, "descend", gantry=(gx, gy, z_grasp)),
+        K(0.8, grasp, f"grasp ({flim['fingers']:.0f} N contact limit)", flim=flim, gantry=(gx, gy, z_grasp)),
+        K(0.3, grasp, "", flim=flim, gantry=(gx, gy, z_grasp)),
+        K(0.9, grasp, "lift", flim=flim, gantry=(gx, gy, 0.02)),
+        K(1.2, grasp, "carry to the tray", flim=flim, gantry=(tx, ty, 0.02)),
+        K(0.8, grasp, "lower", flim=flim, gantry=(tx, ty, z_place + 0.005)),
+        K(0.6, pre, "release", gantry=(tx, ty, z_place + 0.005)),
+        K(0.8, OPEN, "retreat", gantry=(tx, ty, 0.0)),
+        K(0.8, RELAXED, "", gantry=(0.0, 0.0, 0.0)),
+    ]
+
+
+BALL_GRASP = merge(curl(55, 70), {"index_abd": 10, "ring_abd": -6, "little_abd": -12,
+                                  "thumb_rot": 85, "thumb_flex": 25, "thumb_mcp": 30, "thumb_ip": 30})
+DEMOS["pick_ball"] = pick_and_place((0.150, 0.110), -0.105, BALL_GRASP, {"fingers": 25, "thumb": 30}, label="tennis ball")
 
 
 def min_jerk(s):
