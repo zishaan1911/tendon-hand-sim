@@ -86,7 +86,8 @@ if AVAILABLE:
 if AVAILABLE:
     @njit(cache=True)
     def physics_tail(i_sum, i2_sum, S, R20, Kt20, T_w, T_h, tau_c, b, omega, rth_wh, rth_ha,
-                     C_w, C_h, dt, k, eta, copper_alpha, magnet_alpha, ambient, F, i_mean, p_cu):
+                     C_w, C_h, dt, k, eta, copper_alpha, magnet_alpha, ambient, F, i_mean, p_cu,
+                     stiction, fric):
         """MotorBank.end_physics_step + gearbox friction model of CoSim.step, fused.
 
         Mutates T_w, T_h, F, i_mean, p_cu in place."""
@@ -96,15 +97,24 @@ if AVAILABLE:
             i2 = i2_sum[j] / S
             R = R20[j] * (1.0 + copper_alpha * (T_w[j] - 20.0))
             Kt = Kt20[j] * (1.0 + magnet_alpha * (T_h[j] - 20.0))
-            tau = Kt * im - tau_c[j] * math.tanh(omega[j] / 5.0) - b[j] * omega[j]
+            if stiction:
+                tau = Kt * im - b[j] * omega[j]
+            else:
+                tau = Kt * im - tau_c[j] * math.tanh(omega[j] / 5.0) - b[j] * omega[j]
             pc = i2 * R
             q_wh = (T_w[j] - T_h[j]) / rth_wh[j]
             q_ha = (T_h[j] - ambient) / rth_ha[j]
             T_w[j] += dt * (pc - q_wh) / C_w[j]
             T_h[j] += dt * (q_wh - q_ha) / C_h[j]
-            sg = 1.0 if tau > 0 else (-1.0 if tau < 0 else 0.0)
-            s = math.tanh(omega[j] / 10.0) * sg
-            F[j] = k[j] * tau * (1.0 - (1.0 - eta[j]) * s)
+            if stiction:
+                # drive force; gearbox + brush losses become Coulomb friction on the cable,
+                # sized by the transmitted load and solved by MuJoCo as a constraint (true stiction)
+                F[j] = k[j] * tau
+                fric[j] = (1.0 - eta[j]) * abs(k[j] * tau) + k[j] * tau_c[j]
+            else:
+                sg = 1.0 if tau > 0 else (-1.0 if tau < 0 else 0.0)
+                s = math.tanh(omega[j] / 10.0) * sg
+                F[j] = k[j] * tau * (1.0 - (1.0 - eta[j]) * s)
             i_mean[j] = im
             p_cu[j] = pc
 

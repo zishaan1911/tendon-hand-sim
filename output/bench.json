@@ -122,5 +122,88 @@
     "slip_mm": 3.4
    }
   ]
+ },
+ {
+  "time": "2026-12-06 03:21:08",
+  "label": "gearbox stiction as MuJoCo tendon friction constraint",
+  "rows": [
+   {
+    "demo": "showcase",
+    "sim_s": 10.9,
+    "wall_s": 25.5,
+    "bus_min_V": 11.946,
+    "E_J": 49.7,
+    "Tw_max": 25.6,
+    "self_mm": 0.77,
+    "peak_tip_N": 27.3,
+    "chatter_N": 1.4
+   },
+   {
+    "demo": "ball",
+    "sim_s": 8.5,
+    "wall_s": 25.9,
+    "bus_min_V": 11.948,
+    "E_J": 59.5,
+    "Tw_max": 26.4,
+    "self_mm": 0.69,
+    "peak_tip_N": 13.5,
+    "chatter_N": 1.41,
+    "held": true,
+    "drop_mm": 130.4,
+    "peak_load_N": 13.5,
+    "slip_mm": 10.5
+   },
+   {
+    "demo": "can",
+    "sim_s": 6.9,
+    "wall_s": 24.9,
+    "bus_min_V": 11.883,
+    "E_J": 106.7,
+    "Tw_max": 29.2,
+    "self_mm": 0.67,
+    "peak_tip_N": 23.4,
+    "chatter_N": 2.65,
+    "held": true,
+    "drop_mm": 114.2,
+    "peak_load_N": 198.0,
+    "slip_mm": 10.1
+   },
+   {
+    "demo": "egg",
+    "sim_s": 7.7,
+    "wall_s": 23.0,
+    "bus_min_V": 11.959,
+    "E_J": 31.9,
+    "Tw_max": 25.5,
+    "self_mm": 1.08,
+    "peak_tip_N": 12.0,
+    "chatter_N": 0.93,
+    "held": false,
+    "drop_mm": 222.8,
+    "peak_load_N": 6.5,
+    "slip_mm": 239.8
+   }
+  ]
+ },
+ {
+  "time": "2026-12-06 03:21:36",
+  "label": "egg grip 12/14 N contact",
+  "rows": [
+   {
+    "demo": "egg",
+    "sim_s": 7.7,
+    "wall_s": 13.5,
+    "bus_min_V": 11.958,
+    "E_J": 34.5,
+    "Tw_max": 25.6,
+    "self_mm": 0.62,
+    "peak_tip_N": 18.4,
+    "chatter_N": 1.05,
+    "held": true,
+    "drop_mm": 83.9,
+    "peak_load_N": 16.6,
+    "slip_mm": 3.8
+   }
+  ]
  }
 ]

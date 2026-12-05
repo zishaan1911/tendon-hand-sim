@@ -50,7 +50,7 @@ WAVE = [merge(curl(80, 95, None, FINGERS4[:k]), {"thumb_rot": 20}) for k in rang
 CUP = merge(curl(15, 20), {"thumb_rot": 35, "thumb_mcp": 10})
 G_BALL = {"fingers": 25, "thumb": 35}
 G_CAN = {"fingers": 60, "thumb": 70}
-G_EGG = {"fingers": 8, "thumb": 10}
+G_EGG = {"fingers": 12, "thumb": 14}
 POWER_PRE = merge(curl(25, 25), {"thumb_rot": 80, "thumb_flex": 0})
 POWER = merge(curl(90, 100, 75), {"thumb_rot": 85, "thumb_flex": 30, "thumb_mcp": 40, "thumb_ip": 40})
 TRIPOD_PRE = merge(curl(45, 10, 0, ("index", "middle")), curl(70, 80, None, ("ring", "little")),
@@ -111,7 +111,7 @@ DEMOS = {
     ],
     "ball": [
         K(0.6, CUP, "tennis ball resting in the palm"),
-        K(0.9, POWER, "power grasp (25 N tendon limit)", flim=G_BALL),
+        K(0.9, POWER, "power grasp (25 N contact limit)", flim=G_BALL),
         K(0.4, POWER, "", flim=G_BALL),
         K(1.8, POWER, "roll palm-down: friction holds 58 g", flim=G_BALL, roll=0),
         K(1.2, POWER, "hold", flim=G_BALL),
@@ -123,7 +123,7 @@ DEMOS = {
     ],
     "can": [
         K(0.6, CUP, "330 ml can (0.35 kg) in the palm"),
-        K(0.9, POWER, "power grasp (60 N tendon limit)", flim=G_CAN),
+        K(0.9, POWER, "power grasp (60 N contact limit)", flim=G_CAN),
         K(0.4, POWER, "", flim=G_CAN),
         K(1.8, POWER, "roll palm-down", flim=G_CAN, roll=0),
         K(1.5, POWER, "hold", flim=G_CAN),
@@ -132,7 +132,7 @@ DEMOS = {
     ],
     "egg": [
         K(0.6, CUP, "egg in the palm"),
-        K(0.9, POWER, "gentle grasp (8 N tendon limit)", flim=G_EGG),
+        K(0.9, POWER, "gentle grasp (12 N contact limit)", flim=G_EGG),
         K(0.4, POWER, "", flim=G_EGG),
         K(1.8, POWER, "roll palm-down without crushing", flim=G_EGG, roll=0),
         K(1.5, POWER, "hold", flim=G_EGG),

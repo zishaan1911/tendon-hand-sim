@@ -94,6 +94,12 @@ class CoSim:
         self.sub_dt = P.PHYSICS_DT / self.substeps
         self.p_in = np.zeros(self.n)
         self.use_jit = True
+        # Gearbox/brush friction: "stiction" = load-dependent Coulomb friction solved by MuJoCo's
+        # constraint solver (holds a stalled grip without chatter); False = the older regularised
+        # efficiency switch, kept for comparison.
+        self.stiction = True
+        self.fric = np.zeros(self.n)
+        self._fric_rows = None
         if fastpath.AVAILABLE:
             fastpath.seed(seed)
         self.motors.duty = np.zeros(self.n)
@@ -136,7 +142,10 @@ class CoSim:
             S = mb._k
             fastpath.physics_tail(i_sum, i2_sum, S, mb.R20, mb.Kt20, mb.T_w, mb.T_h, mb.tau_c, mb.b, omega,
                                   mb.rth_wh, mb.rth_ha, mb.C_w, mb.C_h, dt, self.k, self.eta,
-                                  P.COPPER_ALPHA, P.MAGNET_ALPHA, P.AMBIENT_C, self.F, self.i_mean, self.p_cu)
+                                  P.COPPER_ALPHA, P.MAGNET_ALPHA, P.AMBIENT_C, self.F, self.i_mean, self.p_cu,
+                                  self.stiction, self.fric)
+            if self.stiction:
+                m.tendon_frictionloss[self.ten_id] = self.fric
             i_sum[:] = 0; i2_sum[:] = 0; mb._pin_sum[:] = 0; mb._k = 0
             d.ctrl[self.act_id] = self.F
             mujoco.mj_step(m, d)
@@ -149,8 +158,14 @@ class CoSim:
         #   back-driven at speed:  F = (2 - eta) * k * tau   (~1/eta for eta near 1)
         #   stalled:               F = k * tau, friction holds whatever the contact needs
         # A hard switch between the first two makes stalled grips chatter.
-        s = np.tanh(omega / 10.0) * np.sign(tau)
-        self.F = self.k * tau * (1.0 - (1.0 - self.eta) * s)
+        if self.stiction:
+            tau = tau + mb.tau_c * np.tanh(omega / 5.0)          # brush/gear Coulomb goes to the constraint
+            self.F = self.k * tau
+            self.fric = (1.0 - self.eta) * np.abs(self.F) + self.k * mb.tau_c
+            m.tendon_frictionloss[self.ten_id] = self.fric
+        else:
+            s = np.tanh(omega / 10.0) * np.sign(tau)
+            self.F = self.k * tau * (1.0 - (1.0 - self.eta) * s)
         d.ctrl[self.act_id] = self.F
         mujoco.mj_step(m, d)
         self._step_count += 1
@@ -225,6 +240,22 @@ class CoSim:
         bus.e_supplied += e_sup
         mb._i_sum += i_sum; mb._i2_sum += i2_sum; mb._k += S
 
+    def output_force(self):
+        """Net cable force delivered to the joints: drive force plus the gearbox friction the
+        constraint solver applied this step (equals self.F when stiction is off)."""
+        if not self.stiction:
+            return self.F
+        d = self.d
+        out = self.F.copy()
+        rows = np.nonzero(d.efc_type[:d.nefc] == mujoco.mjtConstraint.mjCNSTR_FRICTION_TENDON)[0]
+        if len(rows):
+            pos = {t: i for i, t in enumerate(self.ten_id)}
+            for r in rows:
+                i = pos.get(int(d.efc_id[r]))
+                if i is not None:
+                    out[i] += d.efc_force[r]
+        return out
+
     def object_load(self):
         """Total normal force the hand applies to the object (N), from the contact solver."""
         if self.obj_body < 0:
@@ -246,7 +277,7 @@ class CoSim:
         d = self.d
         obj = d.xpos[self.obj_body].copy() if self.obj_body >= 0 else np.zeros(3)
         self.tel.add(
-            t=d.time, x=d.ten_length[self.ten_id], x_ref=self.fw.x_ref, F=self.F, F_cmd=self.fw.F_cmd,
+            t=d.time, x=d.ten_length[self.ten_id], x_ref=self.fw.x_ref, F=self.output_force(), F_cmd=self.fw.F_cmd,
             i=self.i_mean, i_ref=self.fw.i_ref, duty=self.motors.duty, omega=self.k * d.ten_velocity[self.ten_id],
             T_w=self.motors.T_w, T_w_est=self.fw.T_w_est, p_cu=self.p_cu,
             v_bus=self.bus.v, i_supply=self.bus.i_supply,
