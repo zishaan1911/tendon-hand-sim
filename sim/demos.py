@@ -152,34 +152,52 @@ DEMOS = {
 
 
 # ---------------------------------------------------------------- pick-and-place (gantry scene)
-# Gantry offsets (m) from the home pose (palm-down, palm pad 0.18 m above the table). Objects
-# and the tray are laid out in hand/build_mjcf.py:teleop_objects.
-PICK_PRE = merge(curl(10, 15), SPREAD, {"thumb_rot": 70, "thumb_flex": -10})
-TRAY = (-0.105, 0.006)
+# Grasps come from sim/grasp_planner.py (cached in sim/grasps.json): the gantry offset and a
+# CONTACT pose for each object. The demo approaches with an opened copy of that pose, commands a
+# little past contact (the firmware's contact-force limit sets the real grip), lifts, carries the
+# object to the tray, lowers it and lets go.
+TRAY = (-0.020, 0.000)          # tray centre on the table (hand/build_mjcf.py)
+PICK_FLIM = {"ball": {"fingers": 25, "thumb": 30}, "can": {"fingers": 55, "thumb": 65},
+             "cube": {"fingers": 35, "thumb": 40}}
 
 
-def pick_and_place(obj_xy, z_grasp, grasp, flim, pre=PICK_PRE, label="", x_off=0.085, y_off=0.006, z_place=None):
-    gx, gy = obj_xy[0] - x_off, obj_xy[1] + y_off
-    tx, ty = TRAY
-    z_place = z_grasp if z_place is None else z_place
+def _load_grasps():
+    import json, os
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "grasps.json")
+    if not os.path.exists(path):
+        return {}
+    return json.load(open(path))
+
+
+def pick_and_place(name, grasp):
+    from sim.grasp_planner import squeeze, opened, OBJECTS
+    deg = lambda p: {k: v / D for k, v in p.items()}
+    contact = grasp["pose"]
+    gx, gy, gz = grasp["gantry"]
+    pre, close = deg(opened(contact)), deg(squeeze(contact))
+    ox, oy = OBJECTS[name]["pos"][:2]
+    # carry so the object lands on the tray centre: same hand-object offset as at the grasp
+    tx, ty = gx + (TRAY[0] - ox), gy + (TRAY[1] - oy)
+    zp = gz + 0.006                       # tray is 4 mm thick: put it down just above
+    fl = PICK_FLIM[name]
     return [
-        K(0.8, OPEN, f"reach for the {label}", gantry=(gx, gy, -0.03)),
-        K(0.6, pre, "pre-shape", gantry=(gx, gy, z_grasp + 0.03)),
-        K(0.6, pre, "descend", gantry=(gx, gy, z_grasp)),
-        K(0.8, grasp, f"grasp ({flim['fingers']:.0f} N contact limit)", flim=flim, gantry=(gx, gy, z_grasp)),
-        K(0.3, grasp, "", flim=flim, gantry=(gx, gy, z_grasp)),
-        K(0.9, grasp, "lift", flim=flim, gantry=(gx, gy, 0.02)),
-        K(1.2, grasp, "carry to the tray", flim=flim, gantry=(tx, ty, 0.02)),
-        K(0.8, grasp, "lower", flim=flim, gantry=(tx, ty, z_place + 0.005)),
-        K(0.6, pre, "release", gantry=(tx, ty, z_place + 0.005)),
-        K(0.8, OPEN, "retreat", gantry=(tx, ty, 0.0)),
-        K(0.8, RELAXED, "", gantry=(0.0, 0.0, 0.0)),
+        K(0.9, merge(RELAXED), f"reach for the {name}", gantry=(gx, gy, gz + 0.06)),
+        K(0.6, pre, "pre-shape over it", gantry=(gx, gy, gz + 0.04)),
+        K(0.7, pre, "descend", gantry=(gx, gy, gz)),
+        K(0.8, close, f"grasp ({fl['fingers']} N contact limit)", flim=fl, gantry=(gx, gy, gz)),
+        K(0.3, close, "", flim=fl, gantry=(gx, gy, gz)),
+        K(1.0, close, "lift", flim=fl, gantry=(gx, gy, gz + 0.12)),
+        K(1.4, close, "carry to the tray", flim=fl, gantry=(tx, ty, gz + 0.12)),
+        K(0.9, close, "lower", flim=fl, gantry=(tx, ty, zp)),
+        K(0.6, pre, "release", gantry=(tx, ty, zp)),
+        K(0.8, OPEN, "retreat", gantry=(tx, ty, zp + 0.08)),
+        K(0.9, RELAXED, "", gantry=(0.0, 0.0, 0.0)),
     ]
 
 
-BALL_GRASP = merge(curl(55, 70), {"index_abd": 10, "ring_abd": -6, "little_abd": -12,
-                                  "thumb_rot": 85, "thumb_flex": 25, "thumb_mcp": 30, "thumb_ip": 30})
-DEMOS["pick_ball"] = pick_and_place((0.150, 0.110), -0.105, BALL_GRASP, {"fingers": 25, "thumb": 30}, label="tennis ball")
+for _name, _g in _load_grasps().items():
+    if _name in PICK_FLIM and _name != "can":     # a 0.35 kg can needs a side grasp (forearm roll): not yet
+        DEMOS[f"pick_{_name}"] = pick_and_place(_name, _g)
 
 
 def min_jerk(s):

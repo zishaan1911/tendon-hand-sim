@@ -467,8 +467,12 @@ def teleop_objects():
     for name, pos, geom in objs:
         out.append(f'<body name="obj_{name}" pos="{f(*pos)}"><freejoint name="obj_{name}"/>{geom}</body>')
     # target tray
-    out.append('<geom name="tray" type="box" pos="-0.02 0 0.002" size="0.05 0.05 0.002" material="tray" '
+    out.append('<geom name="tray" type="box" pos="-0.02 0 0.002" size="0.065 0.065 0.002" material="tray" '
                'contype="5" conaffinity="5"/>')
+    # low rim so a ball set down off-centre stays in the tray
+    for (x, y, sx, sy) in ((-0.02, 0.063, 0.065, 0.002), (-0.02, -0.063, 0.065, 0.002),
+                           (0.043, 0.0, 0.002, 0.065), (-0.083, 0.0, 0.002, 0.065)):
+        out.append(f'<geom type="box" pos="{f(x, y, 0.008)}" size="{f(sx, sy, 0.008)}" material="tray" contype="5" conaffinity="5"/>')
     return "\n    ".join(out)
 
 

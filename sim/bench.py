@@ -66,10 +66,16 @@ def run_one(demo, hz=20000, seed=0, mc=False):
     worst = 0.0
     palm = m.body("palm").id
     rel = []
+    pick = demo.startswith("pick_")
+    if pick:
+        pb = m.body("obj_" + demo[5:]).id
+        z_start, z_max = float(sim.d.xpos[pb][2]), 0.0
     t0 = time.perf_counter()
     while sim.time < player.duration:
         player.update(sim.time)
         sim.step()
+        if pick and sim._step_count % 20 == 0:
+            z_max = max(z_max, float(sim.d.xpos[pb][2]) - z_start)
         if sim._step_count % 4 == 0:
             d = sim.d
             for c in range(d.ncon):
@@ -89,6 +95,12 @@ def run_one(demo, hz=20000, seed=0, mc=False):
     fingers = [i for i, a in enumerate(sim.acts) if a.kind == "tendon"]
     res["reflexes"] = int(sim.fw.reflex_count)
     res["chatter_N"] = round(_highpass_rms(T["F"][:, fingers], float(np.median(np.diff(t)))), 2)
+    if pick:
+        p = sim.d.xpos[pb]
+        in_tray = (-0.085 < p[0] < 0.045) and (-0.063 < p[1] < 0.063) and p[2] < 0.08
+        res["held"] = bool(z_max > 0.08 and in_tray)
+        res["drop_mm"] = None
+        res["lift_mm"] = round(z_max * 1000, 1)
     if sim.obj_body >= 0:
         t_rel = next((t0_ for k, t0_ in zip(player.keys, player.t0) if "release" in k["label"]), player.duration)
         t_grip = next((t0_ + k["T"] for k, t0_ in zip(player.keys, player.t0) if k["flim"]), 0.0)
@@ -103,7 +115,7 @@ def run_one(demo, hz=20000, seed=0, mc=False):
     return res
 
 
-COLS = ["demo", "reflexes", "held", "drop_mm", "slip_mm", "peak_tip_N", "peak_load_N", "chatter_N", "bus_min_V", "E_J", "Tw_max", "self_mm", "wall_s"]
+COLS = ["demo", "held", "lift_mm", "drop_mm", "slip_mm", "peak_tip_N", "peak_load_N", "chatter_N", "bus_min_V", "E_J", "Tw_max", "self_mm", "reflexes", "wall_s"]
 
 
 def table(rows):

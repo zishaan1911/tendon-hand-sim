@@ -205,5 +205,113 @@
     "slip_mm": 3.8
    }
   ]
+ },
+ {
+  "time": "2026-12-06 03:48:35",
+  "label": "pick demos, grasp planner, reflex opt-in",
+  "rows": [
+   {
+    "demo": "showcase",
+    "sim_s": 10.9,
+    "wall_s": 27.1,
+    "bus_min_V": 11.946,
+    "E_J": 49.7,
+    "Tw_max": 25.6,
+    "self_mm": 0.77,
+    "peak_tip_N": 27.3,
+    "reflexes": 0,
+    "chatter_N": 1.4
+   },
+   {
+    "demo": "ball",
+    "sim_s": 8.5,
+    "wall_s": 27.8,
+    "bus_min_V": 11.948,
+    "E_J": 59.5,
+    "Tw_max": 26.4,
+    "self_mm": 0.69,
+    "peak_tip_N": 13.5,
+    "reflexes": 0,
+    "chatter_N": 1.41,
+    "held": true,
+    "drop_mm": 130.4,
+    "peak_load_N": 13.5,
+    "slip_mm": 10.5
+   },
+   {
+    "demo": "can",
+    "sim_s": 6.9,
+    "wall_s": 26.2,
+    "bus_min_V": 11.883,
+    "E_J": 106.7,
+    "Tw_max": 29.2,
+    "self_mm": 0.67,
+    "peak_tip_N": 23.4,
+    "reflexes": 0,
+    "chatter_N": 2.65,
+    "held": true,
+    "drop_mm": 114.2,
+    "peak_load_N": 198.0,
+    "slip_mm": 10.1
+   },
+   {
+    "demo": "stress",
+    "sim_s": 1.22,
+    "wall_s": 3.0,
+    "bus_min_V": 11.498,
+    "E_J": 27.8,
+    "Tw_max": 25.9,
+    "self_mm": 2.14,
+    "peak_tip_N": 30.0,
+    "reflexes": 0,
+    "chatter_N": 14.64
+   },
+   {
+    "demo": "egg",
+    "sim_s": 7.7,
+    "wall_s": 26.6,
+    "bus_min_V": 11.958,
+    "E_J": 34.5,
+    "Tw_max": 25.6,
+    "self_mm": 0.62,
+    "peak_tip_N": 18.4,
+    "reflexes": 0,
+    "chatter_N": 1.05,
+    "held": true,
+    "drop_mm": 83.9,
+    "peak_load_N": 16.6,
+    "slip_mm": 3.8
+   },
+   {
+    "demo": "pick_ball",
+    "sim_s": 8.9,
+    "wall_s": 20.4,
+    "bus_min_V": 11.96,
+    "E_J": 47.0,
+    "Tw_max": 25.9,
+    "self_mm": 0.49,
+    "peak_tip_N": 5.1,
+    "reflexes": 0,
+    "chatter_N": 1.49,
+    "held": true,
+    "drop_mm": null,
+    "lift_mm": 118.4
+   },
+   {
+    "demo": "pick_cube",
+    "sim_s": 8.9,
+    "wall_s": 20.7,
+    "bus_min_V": 11.883,
+    "E_J": 88.6,
+    "Tw_max": 30.8,
+    "self_mm": 1.33,
+    "peak_tip_N": 4.0,
+    "reflexes": 0,
+    "chatter_N": 2.03,
+    "held": true,
+    "drop_mm": null,
+    "lift_mm": 106.7
+   }
+  ]
  }
 ]
