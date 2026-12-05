@@ -387,5 +387,113 @@
     "lift_mm": 158.0
    }
   ]
+ },
+ {
+  "time": "2026-12-06 04:14:03",
+  "label": "thermal floor",
+  "rows": [
+   {
+    "demo": "showcase",
+    "sim_s": 10.9,
+    "wall_s": 27.5,
+    "bus_min_V": 11.947,
+    "E_J": 51.7,
+    "Tw_max": 25.8,
+    "self_mm": 0.85,
+    "peak_tip_N": 30.0,
+    "reflexes": 0,
+    "chatter_N": 1.54
+   },
+   {
+    "demo": "ball",
+    "sim_s": 8.5,
+    "wall_s": 27.9,
+    "bus_min_V": 11.943,
+    "E_J": 70.3,
+    "Tw_max": 26.9,
+    "self_mm": 0.63,
+    "peak_tip_N": 15.5,
+    "reflexes": 0,
+    "chatter_N": 1.52,
+    "held": true,
+    "drop_mm": 130.1,
+    "peak_load_N": 16.0,
+    "slip_mm": 11.0
+   },
+   {
+    "demo": "can",
+    "sim_s": 6.9,
+    "wall_s": 26.4,
+    "bus_min_V": 11.868,
+    "E_J": 120.9,
+    "Tw_max": 29.9,
+    "self_mm": 0.71,
+    "peak_tip_N": 20.3,
+    "reflexes": 0,
+    "chatter_N": 2.65,
+    "held": true,
+    "drop_mm": 114.4,
+    "peak_load_N": 181.3,
+    "slip_mm": 10.0
+   },
+   {
+    "demo": "stress",
+    "sim_s": 1.22,
+    "wall_s": 3.1,
+    "bus_min_V": 11.498,
+    "E_J": 27.8,
+    "Tw_max": 25.9,
+    "self_mm": 2.14,
+    "peak_tip_N": 30.0,
+    "reflexes": 0,
+    "chatter_N": 14.69
+   },
+   {
+    "demo": "egg",
+    "sim_s": 7.7,
+    "wall_s": 27.5,
+    "bus_min_V": 11.958,
+    "E_J": 35.7,
+    "Tw_max": 25.7,
+    "self_mm": 0.74,
+    "peak_tip_N": 19.7,
+    "reflexes": 0,
+    "chatter_N": 1.09,
+    "held": true,
+    "drop_mm": 83.9,
+    "peak_load_N": 17.1,
+    "slip_mm": 4.0
+   },
+   {
+    "demo": "pick_ball",
+    "sim_s": 8.9,
+    "wall_s": 20.7,
+    "bus_min_V": 11.957,
+    "E_J": 51.9,
+    "Tw_max": 26.2,
+    "self_mm": 0.55,
+    "peak_tip_N": 6.4,
+    "reflexes": 0,
+    "chatter_N": 1.61,
+    "held": true,
+    "drop_mm": null,
+    "lift_mm": 158.0
+   },
+   {
+    "demo": "pick_cube",
+    "sim_s": 8.9,
+    "wall_s": 20.2,
+    "bus_min_V": 11.841,
+    "E_J": 97.0,
+    "Tw_max": 33.0,
+    "self_mm": 0.64,
+    "peak_tip_N": 8.9,
+    "reflexes": 0,
+    "chatter_N": 1.42,
+    "held": true,
+    "drop_mm": null,
+    "lift_mm": 156.4
+   }
+  ]
  }
 ]
