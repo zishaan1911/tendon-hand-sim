@@ -62,13 +62,15 @@ class Planner:
         self.qadr = {j: m.jnt_qposadr[m.joint(j).id] for j in
                      [f"{f}_{k}" for f in FING for k in ("mcp", "pip", "dip")] +
                      ["index_abd", "ring_abd", "little_abd", "thumb_rot", "thumb_flex", "thumb_mcp", "thumb_ip",
-                      "gantry_x", "gantry_y", "gantry_z"]}
+                      "gantry_x", "gantry_y", "gantry_z", "forearm_roll"]}
         self.rng = {j: tuple(m.jnt_range[m.joint(j).id]) for j in self.qadr}
         self.tip_sites = {f: m.site(f"{f}_tactile").id for f in ("thumb",) + FING}
         # points that must stay outside the object: palm pad corners and every phalanx midpoint
         self.body_ids = {b: m.body(b).id for b in
                          [f"{f}_{s}" for f in FING for s in ("prox", "mid", "dist")] + ["thumb_meta", "thumb_prox", "thumb_dist", "palm"]}
         self.pad = m.geom("palm_pad").id
+        self.roll = 0.0
+        self.side = False
 
     def bounds(self):
         b = []
@@ -106,6 +108,7 @@ class Planner:
             d.qpos[self.qadr[j]] = val
         for a, val in zip("xyz", g):
             d.qpos[self.qadr[f"gantry_{a}"]] = val
+        d.qpos[self.qadr["forearm_roll"]] = self.roll
         self.mj.mj_kinematics(self.m, d)
         return d
 
@@ -124,25 +127,40 @@ class Planner:
             w = 3e4 if f in ("thumb", "index", "middle") else 1e4
             J += w * sd * sd
             ns[f] = normal(p, shape)
-            J += 4e3 * max(p[2] - c[2] - 0.004, 0.0) ** 2          # contact at/below the centre
+            if not self.side:
+                # top grasp: contacts at/below the centre, or for tall objects within reach of the top
+                z_top = c[2] + (shape["size"][1] if shape["kind"] == "cylinder" else shape["size"][-1])
+                z_ok = max(c[2], z_top - 0.035)
+                J += 4e3 * max(p[2] - z_ok - 0.004, 0.0) ** 2
+            else:
+                J += 4e3 * (p[2] - c[2] - 0.01) ** 2               # side grasp: around mid-height
             J += 1e5 * max(0.004 - p[2], 0.0) ** 2                 # stay off the table
         nf = sum(ns[f] for f in FING) / 4
         J += 2.0 * (1.0 + float(np.dot(ns["thumb"], nf / max(np.linalg.norm(nf), 1e-9))))   # opposition
         for b in self.body_ids.values():                            # no part inside the object
             sd = sdf(d.xpos[b], shape)
             J += 1e5 * max(0.006 - sd, 0.0) ** 2
-        pad = d.geom_xpos[self.pad] - np.array([0, 0, 0.004])
+        pad = d.geom_xpos[self.pad] - d.geom_xmat[self.pad].reshape(3, 3)[:, 2] * 0.004
         J += 1e5 * max(0.002 - sdf(pad, shape), 0.0) ** 2
         J += nat * float(np.sum((np.asarray(x[3:]) - self._x0[3:]) ** 2))
         return J
 
-    def solve(self, shape, seeds=8, nat=0.02, verbose=False):
+    def solve(self, shape, seeds=8, nat=0.02, verbose=False, roll_deg=0.0):
+        """roll_deg = 0: top-down grasp (palm down). roll_deg = 90: side grasp, palm facing +Y,
+        the hand beside the object (how you pick up a glass)."""
         from scipy.optimize import minimize
         c = np.asarray(shape["pos"])
+        self.roll = math.radians(roll_deg)
+        self.side = abs(roll_deg) > 45
         b = self.bounds()
         lo = np.array([a for a, _ in b]); hi = np.array([z for _, z in b])
-        # start: palm centre (x ~ 0.065 + 0.02 at home) over the object, fingers half curled, thumb opposed
-        base = np.array([c[0] - 0.085, c[1] + 0.006, -0.10] + [40 * D, 40 * D] * 4 + [0.3, 80 * D, 10 * D, 20 * D, 20 * D])
+        if self.side:
+            # palm pad (beside the forearm axis after the roll) a little off the object's -Y side
+            base = np.array([c[0] - 0.090, c[1] - 0.060, c[2] + 0.01 - 0.195] + [40 * D, 40 * D] * 4 + [0.0, 80 * D, 10 * D, 20 * D, 20 * D])
+        else:
+            # start: palm centre (x ~ 0.065 + 0.02 at home) over the object, fingers half curled, thumb opposed
+            base = np.array([c[0] - 0.085, c[1] + 0.006, -0.10] + [40 * D, 40 * D] * 4 + [0.3, 80 * D, 10 * D, 20 * D, 20 * D])
+        base = np.clip(base, lo, hi)
         self._x0 = base.copy()
         best = None
         rng = np.random.default_rng(0)
@@ -157,6 +175,10 @@ class Planner:
         report = {f: round(sdf(self.tip(f), shape) * 1000, 1) for f in ("thumb",) + FING}
         pose, g = self.pose(best.x)
         return pose, g, best.fun, report
+
+    def body_clear(self, others):
+        """Smallest distance (m) from any hand body origin to other objects' surfaces (for checks)."""
+        return min(sdf(self.d.xpos[b], o) for b in self.body_ids.values() for o in others)
 
 
 def squeeze(pose, deg=SQUEEZE):

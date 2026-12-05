@@ -180,6 +180,23 @@ def pick_and_place(name, grasp):
     tx, ty = gx + (TRAY[0] - ox), gy + (TRAY[1] - oy)
     zp = gz + 0.006                       # tray is 4 mm thick: put it down just above
     fl = PICK_FLIM[name]
+    roll = grasp.get("roll_deg", 0.0)
+    if roll:
+        # side grasp: turn the palm to face the object, come down beside it, slide in
+        side = -0.06
+        return [
+            K(0.9, merge(RELAXED), f"reach for the {name}", gantry=(gx, gy + side, gz + 0.10), roll=roll),
+            K(0.7, pre, "pre-shape beside it", gantry=(gx, gy + side, gz), roll=roll),
+            K(0.6, pre, "slide in", gantry=(gx, gy, gz), roll=roll),
+            K(0.8, close, f"side grasp ({fl['fingers']} N contact limit)", flim=fl, gantry=(gx, gy, gz), roll=roll),
+            K(0.3, close, "", flim=fl, gantry=(gx, gy, gz), roll=roll),
+            K(1.0, close, "lift", flim=fl, gantry=(gx, gy, gz + 0.06), roll=roll),
+            K(1.4, close, "carry to the tray", flim=fl, gantry=(tx, ty, gz + 0.06), roll=roll),
+            K(0.9, close, "lower", flim=fl, gantry=(tx, ty, zp), roll=roll),
+            K(0.6, pre, "release", gantry=(tx, ty, zp), roll=roll),
+            K(0.6, pre, "back out", gantry=(tx, ty + side, zp), roll=roll),
+            K(1.0, RELAXED, "", gantry=(0.0, 0.0, 0.0), roll=0.0),
+        ]
     return [
         K(0.9, merge(RELAXED), f"reach for the {name}", gantry=(gx, gy, gz + 0.06)),
         K(0.6, pre, "pre-shape over it", gantry=(gx, gy, gz + 0.04)),
@@ -196,7 +213,9 @@ def pick_and_place(name, grasp):
 
 
 for _name, _g in _load_grasps().items():
-    if _name in PICK_FLIM and _name != "can":     # a 0.35 kg can needs a side grasp (forearm roll): not yet
+    # pick_can: neither the planned top (claw) nor side (forearm roll 90) grasp holds the 0.35 kg
+    # upright can yet (see CHANGELOG); the sequence code supports both, so it's one fix away.
+    if _name in PICK_FLIM and _name != "can":
         DEMOS[f"pick_{_name}"] = pick_and_place(_name, _g)
 
 
