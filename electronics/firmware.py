@@ -65,6 +65,7 @@ class Firmware:
         self.T_h_est = np.full(n, P.AMBIENT_C)
         self.derate = np.ones(n)
         self.enabled = True
+        self.spring_est = np.zeros(n)        # cable load the return springs need (N), from joint encoders
         self.use_jit = True
 
     # -- startup: encoders are incremental, so the firmware zeros them at the rest pose
@@ -72,6 +73,14 @@ class Firmware:
         self.x_offset = np.array(x_true, float)
         self.x_ref = np.array(x_true, float)
         self.x_prev = np.array(x_true, float)
+
+    def force_window(self):
+        """Allowed cable-force range. The grip limit is a CONTACT force: the firmware adds its
+        estimate of the return-spring load (from the joint encoders) so a gentle limit still
+        curls the finger, and the contact force stays near the limit whatever the posture."""
+        hi = np.minimum(self.f_limit + np.maximum(self.spring_est, 0.0), self.f_limit_hw)
+        lo = -self.f_limit
+        return np.ascontiguousarray(hi, float), np.ascontiguousarray(lo, float)
 
     def set_force_limit(self, f):
         self.f_limit = np.minimum(np.asarray(f, float), self.f_limit_hw)
@@ -84,10 +93,10 @@ class Firmware:
             # arrays the player may have replaced with new objects must be float64 contiguous
             self.x_ref = np.ascontiguousarray(self.x_ref, float)
             self.v_ref = np.ascontiguousarray(self.v_ref, float)
-            self.f_limit = np.ascontiguousarray(self.f_limit, float)
+            f_hi, f_lo = self.force_window()
             fastpath.position_tick(counts, dt, self.x_offset, self.m_per_count, self.x_prev, self.v_est,
                                    self.k, self.x_ref, self.v_ref, self.kp, self.kd, self.ki_pos, self.pos_int,
-                                   self.f_limit, self.F_cmd, self.R, self.i_ref, self.T_w_est, self.T_h_est,
+                                   f_hi, f_lo, self.F_cmd, self.R, self.i_ref, self.T_w_est, self.T_h_est,
                                    self.rth_wh, self.rth_ha, self.C_w, self.C_h, self.t_max, self.i_peak,
                                    self.i_cont, self.derate, self.eta, self.Kt, self.omega_est, self.enabled,
                                    P.COPPER_ALPHA, P.AMBIENT_C)
@@ -101,12 +110,13 @@ class Firmware:
 
         e = self.x_ref - x
         F = self.kp * e + self.kd * (self.v_ref - self.v_est) + self.pos_int
-        lim = self.f_limit
-        sat = np.abs(F) >= lim
+        hi, lo = self.force_window()
+        sat = (F >= hi) | (F <= lo)
         # integrate only while not saturated (anti-windup), and bleed it when holding a grip
         self.pos_int = np.where(sat, self.pos_int * 0.995, self.pos_int + self.ki_pos * e * dt)
-        self.pos_int = np.clip(self.pos_int, -0.3 * lim, 0.3 * lim)
-        F = np.clip(F, -lim, lim)
+        pl = 0.3 * np.maximum(hi, -lo)
+        self.pos_int = np.clip(self.pos_int, -pl, pl)
+        F = np.clip(F, lo, hi)
         self.F_cmd = F
 
         # I^2 t thermal estimate (same two-node model, nominal parameters)

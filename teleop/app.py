@@ -1,0 +1,371 @@
+"""
+Webcam teleoperation of the simulated hand.
+
+    python run.py teleop                     webcam, hand on a gantry over a table of objects
+    python run.py teleop --scene showcase    webcam, hand on its stand (no gantry, no objects)
+    python run.py teleop --source synth      no camera: a scripted synthetic user drives it
+    python run.py teleop --headless --source synth --seconds 20 --video out.mp4   (offline check)
+
+Hold your hand up to the laptop camera, palm toward the screen, fingers up. The first second
+it sees your hand becomes the neutral pose (robot palm-down, wrist straight, gantry at home);
+press C to re-calibrate at any time. Move your hand up/down/left/right and toward/away from the
+screen to move the robot; turn it to turn the robot's wrist; pinch, grab, spread, point.
+
+Keys (camera window or MuJoCo viewer):
+    C  calibrate (current pose = neutral)       W  wrist/roll follow on/off
+    P  position (gantry) follow on/off          F  freeze: hold the current pose
+    M  flip chirality (if fingers bend backwards; normally automatic)
+    G  grip force: cycle gentle / normal / firm R  reset the scene
+    Q / Esc  quit
+
+Everything the robot does goes through the full co-simulation: the targets become cable
+position references for the firmware, which runs its 1 kHz position loop and 20 kHz current loop
+on quantised encoders and ADC readings, through the H-bridges, motors, gearboxes and cables.
+"""
+import math
+import os
+import sys
+import time
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+from hand import params as P
+from sim.cosim import CoSim
+from teleop.kinematics import HandKinematics
+from teleop.retarget import Retargeter
+
+# viewer camera: from behind and above the robot's shoulder, so your left/right/forward match its own
+VIEW = ((0.16, 0.02, 0.02), 0.62, -28.0, -58.0)
+GRIP_LEVELS = [("gentle", 12.0, 15.0), ("normal", 45.0, 60.0), ("firm", 90.0, 110.0)]
+
+
+class TeleopController:
+    """Turns retargeted human poses into firmware references, smoothly and within limits."""
+
+    def __init__(self, sim, retargeter, follow_wrist=True, follow_pos=True, grip=1, roll0_deg=None):
+        self.sim, self.rt = sim, retargeter
+        self.follow_wrist, self.follow_pos = follow_wrist, follow_pos
+        self.frozen = False
+        m = sim.m
+        import mujoco
+        aid = lambda n: mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_ACTUATOR, n)
+        self.gantry_ids = [aid(f"gantry_{a}") for a in "xyz"]
+        self.has_gantry = all(i >= 0 for i in self.gantry_ids)
+        self.gantry_lo = np.array([m.actuator_ctrlrange[i][0] for i in self.gantry_ids]) if self.has_gantry else None
+        self.gantry_hi = np.array([m.actuator_ctrlrange[i][1] for i in self.gantry_ids]) if self.has_gantry else None
+        self.gantry = np.zeros(3)
+        self.gantry_target = np.zeros(3)
+        self.roll0 = math.radians(roll0_deg if roll0_deg is not None else float(np.degrees(sim.d.ctrl[sim.roll_id])))
+        self.roll = self.roll0
+        self.roll_target = self.roll0
+        self.x_target = sim.x0.copy()
+        self.xf = sim.fw.x_prev.copy() if sim.fw.x_prev is not None else sim.x0.copy()
+        self.vf = np.zeros(sim.n)
+        self.wn = 2 * math.pi * 4.0          # reference filter bandwidth (Hz -> rad/s)
+        self.grip = grip
+        self.last_obs_t = None
+        self.last = None                     # last Retarget
+        self.pose = {}
+        acts = sim.acts
+        self.finger_idx = [i for i, a in enumerate(acts) if a.kind == "tendon" and not a.name.startswith("thumb")]
+        self.thumb_idx = [i for i, a in enumerate(acts) if a.name.startswith("thumb")]
+        self.apply_grip()
+        wr = {j: sim.m.jnt_range[sim.m.joint(j).id] for j in ("wrist_flex", "wrist_dev")}
+        self.wrist_range = wr
+
+    def apply_grip(self):
+        _, ff, ft = GRIP_LEVELS[self.grip]
+        fl = self.sim.fw.f_limit_hw.copy()
+        fl[self.finger_idx] = ff
+        fl[self.thumb_idx] = ft
+        self.sim.fw.set_force_limit(fl)
+
+    def cycle_grip(self):
+        self.grip = (self.grip + 1) % len(GRIP_LEVELS)
+        self.apply_grip()
+        return GRIP_LEVELS[self.grip][0]
+
+    def on_observation(self, obs):
+        r = self.rt(obs.world, obs.image, t=obs.t, aspect=getattr(obs, "aspect", 4 / 3))
+        self.last = r
+        self.last_obs_t = obs.t
+        if self.frozen:
+            return r
+        pose = dict(r.pose)
+        if self.follow_wrist:
+            lo, hi = self.wrist_range["wrist_flex"]
+            pose["wrist_flex"] = float(np.clip(r.wrist_flex, lo, hi))
+            lo, hi = self.wrist_range["wrist_dev"]
+            pose["wrist_dev"] = float(np.clip(r.wrist_dev, lo, hi))
+            self.roll_target = float(np.clip(self.roll0 + r.roll, -0.2, math.pi + 0.2))
+        self.pose = pose
+        self.x_target = self.sim.joint_targets_to_x(pose)
+        if self.has_gantry and self.follow_pos:
+            self.gantry_target = np.clip(r.move, self.gantry_lo, self.gantry_hi)
+        return r
+
+    def tick(self, dt):
+        """Called every physics step: critically damped 2nd-order reference filter (continuous
+        position AND velocity references, so the firmware's derivative term sees no steps)."""
+        wn = self.wn
+        acc = wn * wn * (self.x_target - self.xf) - 2 * wn * self.vf
+        self.vf += acc * dt
+        self.xf += self.vf * dt
+        fw = self.sim.fw
+        fw.x_ref = self.xf.copy()
+        fw.v_ref = self.vf.copy()
+        if self.has_gantry:
+            step = 0.6 * dt                              # 0.6 m/s max gantry speed
+            self.gantry += np.clip(self.gantry_target - self.gantry, -step, step)
+            for k, i in enumerate(self.gantry_ids):
+                self.sim.d.ctrl[i] = self.gantry[k]
+        self.roll += float(np.clip(self.roll_target - self.roll, -3.0 * dt, 3.0 * dt))
+        self.sim.d.ctrl[self.sim.roll_id] = self.roll
+
+
+def make_sim(scene, hz):
+    sim = CoSim(scene, current_loop_hz=hz)
+    sim.log_every = 10                      # telemetry at 100 Hz is plenty for a live session
+    return sim
+
+
+def object_heights(sim):
+    import mujoco
+    m, d = sim.m, sim.d
+    ids = getattr(sim, "_obj_ids", None)
+    if ids is None:
+        ids = {}
+        for b in range(m.nbody):
+            nm = mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_BODY, b) or ""
+            if nm.startswith("obj_"):
+                ids[nm[4:]] = b
+        sim._obj_ids = ids
+    return {k: float(d.xpos[b][2]) for k, b in ids.items()}
+
+
+def hud_lines(ctl, sim, tracker, rt_factor, extra=""):
+    r = ctl.last
+    lines = [f"sim {rt_factor:4.2f}x real time   camera {tracker.fps:4.1f} fps   grip {GRIP_LEVELS[ctl.grip][0]}"]
+    if r is not None:
+        lines.append(f"pinch {r.pinch or '-':6s} {r.pinch_w:4.2f}   spread {r.spread:4.2f}   hand {'R' if r.chirality > 0 else 'L/mirror'}")
+        lines.append(f"wrist flex {math.degrees(r.wrist_flex):+5.0f}  dev {math.degrees(r.wrist_dev):+5.0f}  roll {math.degrees(r.roll):+5.0f}"
+                     f"   move {r.move[0] * 100:+4.0f} {r.move[1] * 100:+4.0f} {r.move[2] * 100:+4.0f} cm")
+    lines.append(f"bus {sim.bus.v:5.2f} V {sim.bus.i_supply:4.1f} A   fingertips " + " ".join(f"{x:4.1f}" for x in sim.tactile) + " N")
+    flags = []
+    if ctl.frozen:
+        flags.append("FROZEN")
+    if not ctl.follow_wrist:
+        flags.append("wrist off")
+    if not ctl.follow_pos:
+        flags.append("position off")
+    if flags or extra:
+        lines.append("  ".join(flags) + ("  " + extra if extra else ""))
+    return lines
+
+
+def run_live(scene="teleop", source="camera", camera=0, hz=10000, record=None):
+    import cv2
+    import mujoco
+    import mujoco.viewer
+
+    sim = make_sim(scene, hz)
+    kin = HandKinematics()
+    rt = Retargeter(kin=kin)
+    ctl = TeleopController(sim, rt)
+    if source == "synth":
+        from teleop.tracker import SynthTracker
+        tracker = SynthTracker(kin)
+    else:
+        from teleop.tracker import CameraTracker
+        tracker = CameraTracker(camera)
+
+    state = {"key": None}
+
+    def key_cb(k):
+        state["key"] = chr(k).lower() if 32 <= k < 127 else None
+
+    writer = None
+    if record:
+        import imageio
+        writer = imageio.get_writer(record, fps=30, quality=7, macro_block_size=8)
+        renderer = mujoco.Renderer(sim.m, 480, 640)
+        rcam = mujoco.MjvCamera()
+        rcam.lookat[:] = VIEW[0]; rcam.distance, rcam.azimuth, rcam.elevation = VIEW[1:]
+        next_rec = 0.0
+
+    print(__doc__.split("Keys")[0].strip().split("\n\n", 1)[1])
+    last_seq = -1
+    msg, msg_t = "", 0.0
+    with mujoco.viewer.launch_passive(sim.m, sim.d, key_callback=key_cb) as v:
+        v.cam.lookat[:] = VIEW[0]
+        v.cam.distance, v.cam.azimuth, v.cam.elevation = VIEW[1:]
+        wall0, sim0 = time.perf_counter(), sim.time
+        rt_factor = 1.0
+        while v.is_running():
+            obs = tracker.latest()
+            if obs is not None and obs.seq != last_seq:
+                last_seq = obs.seq
+                ctl.on_observation(obs)
+            # advance physics toward wall-clock time, at most ~16 ms of compute per frame
+            target = sim0 + (time.perf_counter() - wall0)
+            budget = time.perf_counter() + 1 / 60
+            t_before, w_before = sim.time, time.perf_counter()
+            with v.lock():
+                while sim.time < target and time.perf_counter() < budget:
+                    if sim._step_count % 2 == 0:
+                        ctl.tick(P.CONTROL_DT)
+                    sim.step()
+            if target - sim.time > 0.1:                      # can't keep up: run slow-motion, don't spiral
+                wall0, sim0 = time.perf_counter(), sim.time
+            w = time.perf_counter() - w_before
+            if w > 1e-4:
+                rt_factor += ((sim.time - t_before) / max(time.perf_counter() - w_before + 1e-3, 1e-3) - rt_factor) * 0.05
+            v.sync()
+
+            if writer is not None and sim.time >= next_rec:
+                next_rec = sim.time + 1 / 30
+                renderer.update_scene(sim.d, rcam)
+                img = renderer.render().copy()
+                fr = tracker.frame()
+                if fr is not None:
+                    th = cv2.resize(fr, (213, 160))[:, :, ::-1]
+                    img[8:168, 640 - 221:640 - 8] = th
+                writer.append_data(img)
+
+            frame = tracker.frame()
+            if frame is not None:
+                extra = msg if time.perf_counter() - msg_t < 2.0 else ""
+                for k, line in enumerate(hud_lines(ctl, sim, tracker, rt_factor, extra)):
+                    cv2.putText(frame, line, (10, 22 + 20 * k), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 3, cv2.LINE_AA)
+                    cv2.putText(frame, line, (10, 22 + 20 * k), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+                if obs is None or time.perf_counter() - obs.t > 0.5:
+                    cv2.putText(frame, "show your hand to the camera", (10, frame.shape[0] - 16),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.7, (40, 40, 255), 2, cv2.LINE_AA)
+                cv2.imshow("Seventh Axis Hand - camera (C calibrate, Q quit)", frame)
+            k = cv2.waitKey(1) & 0xFF
+            key = chr(k).lower() if 32 <= k < 127 else ("q" if k == 27 else None)
+            key = key or state["key"]
+            state["key"] = None
+            if key == "q":
+                break
+            elif key == "c":
+                rt.calibrate(); msg, msg_t = "calibrated", time.perf_counter()
+            elif key == "w":
+                ctl.follow_wrist = not ctl.follow_wrist
+                if not ctl.follow_wrist:
+                    ctl.roll_target = ctl.roll0
+                    ctl.pose.update(wrist_flex=0.0, wrist_dev=0.0)
+                    ctl.x_target = sim.joint_targets_to_x(ctl.pose)
+            elif key == "p":
+                ctl.follow_pos = not ctl.follow_pos
+                if not ctl.follow_pos:
+                    ctl.gantry_target = np.zeros(3)
+            elif key == "f":
+                ctl.frozen = not ctl.frozen
+            elif key == "m":
+                rt.chirality = -rt.chirality; rt.chirality_locked = True
+                msg, msg_t = "chirality flipped (locked)", time.perf_counter()
+            elif key == "g":
+                msg, msg_t = "grip " + ctl.cycle_grip(), time.perf_counter()
+            elif key == "r":
+                with v.lock():
+                    fresh = CoSim(scene, current_loop_hz=hz, rebuild=False)
+                    mujoco.mj_resetData(v.m, v.d)
+                    v.d.qpos[:] = fresh.d.qpos
+                    v.d.ctrl[:] = fresh.d.ctrl
+                    mujoco.mj_forward(v.m, v.d)
+                    fresh.m, fresh.d = v.m, v.d
+                    sim = fresh
+                    sim.log_every = 10
+                    ctl = TeleopController(sim, rt)
+                    rt.calibrate()
+                wall0, sim0 = time.perf_counter(), sim.time
+    tracker.close()
+    if writer is not None:
+        writer.close()
+        print(f"wrote {record}")
+    cv2.destroyAllWindows()
+
+
+def run_headless(scene="teleop", seconds=20.0, video=None, hz=20000, verbose=True):
+    """Offline run with the scripted synthetic user: deterministic, for tests and videos.
+    Returns a dict of metrics."""
+    import mujoco
+    from teleop.tracker import SynthTracker
+    sim = make_sim(scene, hz)
+    kin = HandKinematics()
+    rt = Retargeter(kin=kin)
+    ctl = TeleopController(sim, rt)
+    tracker = SynthTracker(kin, clock=lambda: sim.time)
+    writer = renderer = None
+    if video:
+        import imageio
+        import cv2
+        writer = imageio.get_writer(video, fps=30, quality=7, macro_block_size=8)
+        renderer = mujoco.Renderer(sim.m, 480, 640)
+        cam = mujoco.MjvCamera()
+        cam.lookat[:] = VIEW[0]; cam.distance, cam.azimuth, cam.elevation = VIEW[1:]
+    next_rec = 0.0
+    last_seq = -1
+    errs = []
+    max_h = {}
+    t0 = time.perf_counter()
+    h0 = object_heights(sim)
+    while sim.time < seconds:
+        obs = tracker.latest()
+        if obs.seq != last_seq:
+            last_seq = obs.seq
+            ctl.on_observation(obs)
+            # free-space tracking error, robot joints vs the synthetic user's pose (fingers only)
+            truth = tracker.truth
+            q = {n: sim.d.qpos[sim.m.jnt_qposadr[sim.m.joint(n).id]] for n in ("index_mcp", "middle_mcp", "ring_mcp", "little_mcp")}
+            errs.append(np.mean([abs(q[n] - truth.get(n, 0.0)) for n in q]))
+        if sim._step_count % 2 == 0:
+            ctl.tick(P.CONTROL_DT)
+        sim.step()
+        if sim._step_count % 20 == 0:
+            for k, z in object_heights(sim).items():
+                max_h[k] = max(max_h.get(k, 0.0), z - h0[k])
+        if writer is not None and sim.time >= next_rec:
+            next_rec = sim.time + 1 / 30
+            renderer.update_scene(sim.d, cam)
+            img = renderer.render().copy()
+            fr = tracker.frame()
+            if fr is not None:
+                th = cv2.resize(fr, (213, 160))[:, :, ::-1]
+                img[8:168, 640 - 221:640 - 8] = th
+            writer.append_data(img)
+    wall = time.perf_counter() - t0
+    if writer is not None:
+        writer.close()
+    out = {"realtime_factor": seconds / wall, "mean_mcp_err_deg": float(np.degrees(np.median(errs[30:]))) if len(errs) > 30 else None,
+           "max_lift_mm": {k: round(v * 1000, 1) for k, v in max_h.items()},
+           "bus_min_V": float(sim.tel.arrays()["v_bus"].min()), "T_w_max": float(sim.motors.T_w.max())}
+    if verbose:
+        print(out)
+    return out
+
+
+def main(argv):
+    import argparse
+    ap = argparse.ArgumentParser(prog="run.py teleop", description="webcam teleoperation of the simulated hand")
+    ap.add_argument("--scene", default="teleop", help="teleop (gantry + objects) or showcase (hand on its stand)")
+    ap.add_argument("--source", default="camera", choices=["camera", "synth"])
+    ap.add_argument("--camera", type=int, default=0, help="camera index")
+    ap.add_argument("--hz", type=int, default=10000, help="current-loop rate of the co-simulation")
+    ap.add_argument("--record", help="also write an mp4 of the session (sim view + camera inset)")
+    ap.add_argument("--headless", action="store_true", help="no windows (synthetic source only)")
+    ap.add_argument("--seconds", type=float, default=20.0)
+    ap.add_argument("--video", help="headless: write an mp4")
+    a = ap.parse_args(argv)
+    if a.headless:
+        run_headless(a.scene, a.seconds, a.video)
+    else:
+        run_live(a.scene, a.source, a.camera, a.hz, a.record)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

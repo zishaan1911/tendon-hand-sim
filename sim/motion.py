@@ -24,7 +24,7 @@ from sim.demos import DEMOS, D
 FINGER_LAG = {"thumb": -0.05, "index": 0.0, "middle": 0.03, "ring": 0.06, "little": 0.09}
 PD_LAG = 0.045                     # outer joints follow the knuckle
 WRIST_LAG = -0.02                  # the wrist sets up slightly before the fingers
-GESTURE_FORCE = {"fingers": 60.0, "thumb": 60.0}   # N of cable tension for free-space gestures
+GESTURE_FORCE = {"fingers": 25.0, "thumb": 30.0}   # N of contact force (above the spring load) for free-space gestures
 
 
 def actuator_lag(name):

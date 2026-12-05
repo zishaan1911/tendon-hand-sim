@@ -60,6 +60,14 @@ class CoSim:
         self.hinge_qadr = np.array([self.m.jnt_qposadr[self.m.joint(nm).id] for nm in self.hinge_names])
         self.tactile_adr = np.array([self.m.sensor_adr[self.m.sensor(f"{nm}_tactile").id] for nm in TACTILE_NAMES])
 
+        # firmware's model of the return springs: static cable tension that holds each actuator's
+        # joints at the measured angles, T = sum(k q r) / sum(r^2)  (least squares over its joints)
+        self.spring_map = np.zeros((self.n, len(self.hinge_names)))
+        for i, a in enumerate(self.acts):
+            r2 = sum(r * r for _, r in a.joints)
+            for j, r in a.joints:
+                h = self.hinge_names.index(j)
+                self.spring_map[i, h] = self.m.jnt_stiffness[self.m.joint(j).id] * r / r2
         self.motors = MotorBank(self.acts, self.rng)
         self.bus = PowerBus()
         self.sensors = Sensors(self.rng, len(self.hinge_names), len(TACTILE_NAMES))
@@ -113,8 +121,9 @@ class CoSim:
             x_true = d.ten_length[self.ten_id]
             theta_m = self.k * (x_true - self.x0)
             counts = self.sensors.motor_counts(theta_m)
-            fw.position_tick(counts, P.CONTROL_DT)
             self.q_meas = self.sensors.joint_angles(d.qpos[self.hinge_qadr])
+            fw.spring_est = self.spring_map @ self.q_meas
+            fw.position_tick(counts, P.CONTROL_DT)
             f_true = d.sensordata[self.tactile_adr]
             self.tactile = self.sensors.tactile(f_true, P.CONTROL_DT)
             if (self._step_count // self._ctrl_every) % self.log_every == 0:

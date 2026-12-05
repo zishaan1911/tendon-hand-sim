@@ -3,7 +3,7 @@ Generates the MuJoCo model (MJCF) of the Seventh Axis Hand from params.py.
 
     python -m hand.build_mjcf            # writes hand/out/hand_<scene>.xml for every scene
 
-Scenes: showcase (hand only), ball, can, egg.
+Scenes: showcase (hand only), ball, can, egg, teleop (hand on an XYZ gantry over a table of objects).
 
 Physics geoms (collide, carry mass) and visual-only geoms (pulleys, motors, PCBs, cables)
 are kept separate. Visual geoms have contype=conaffinity=0 and mass 0. The forearm is
@@ -395,6 +395,8 @@ MATERIALS = """
     <material name="ball" rgba=".80 .90 .15 1" specular=".2"/>
     <material name="can" rgba=".75 .10 .12 1" specular=".8" shininess=".8"/>
     <material name="egg" rgba=".93 .86 .74 1" specular=".3"/>
+    <material name="cube" rgba=".15 .45 .85 1" specular=".3"/>
+    <material name="tray" rgba=".35 .55 .35 1" specular=".1"/>
 """
 
 # Height of the forearm axis above the table top
@@ -423,6 +425,8 @@ def scene_objects(scene, obj_pos=None):
         pos = (0.095, -0.006, pad_top + a + 0.002)
         body = (f'<geom name="egg" class="obj" type="ellipsoid" size="{f(c, a, a)}" mass="0.058" '
                 f'material="egg" friction="0.55 0.01 0.001"/>')
+    elif scene == "teleop":
+        return teleop_objects(), ""
     else:
         return "", ""
     if obj_pos is not None:
@@ -433,6 +437,34 @@ def scene_objects(scene, obj_pos=None):
       {body}
     </body>"""
     return objects, ""
+
+
+# Gantry that carries the forearm in the teleop scene (stands in for a robot arm):
+# travel relative to the home pose (hand palm-down, 0.20 m above the table).
+GANTRY_RANGE = {"x": (-0.12, 0.25), "y": (-0.25, 0.25), "z": (-0.19, 0.10)}
+
+
+def teleop_objects():
+    """A small table-top of things to pick up with the camera-driven hand (palm-down)."""
+    objs = [
+        ("ball", (0.150, 0.110, 0.0335),
+         '<geom name="ball" class="obj" type="sphere" size="0.0335" mass="0.058" material="ball" friction="0.9 0.01 0.001"/>'),
+        ("can", (0.150, -0.015, 0.0577),
+         '<geom name="can" class="obj" type="cylinder" size="0.033 0.0575" mass="0.35" material="can" friction="0.6 0.01 0.001"/>'),
+        ("cube", (0.140, -0.135, 0.0251),
+         '<geom name="cube" class="obj" type="box" size="0.025 0.025 0.025" mass="0.10" material="cube" friction="0.8 0.01 0.001"/>'),
+        ("egg", (0.040, 0.170, 0.0222),
+         '<geom name="egg" class="obj" type="ellipsoid" size="0.0285 0.022 0.022" mass="0.058" material="egg" friction="0.55 0.01 0.001"/>'),
+        ("peg", (0.030, -0.180, 0.040),
+         '<geom name="peg" class="obj" type="capsule" size="0.009 0.030" mass="0.025" material="label" friction="0.8 0.01 0.001"/>'),
+    ]
+    out = []
+    for name, pos, geom in objs:
+        out.append(f'<body name="obj_{name}" pos="{f(*pos)}"><freejoint name="obj_{name}"/>{geom}</body>')
+    # target tray
+    out.append('<geom name="tray" type="box" pos="-0.02 0 0.002" size="0.05 0.05 0.002" material="tray" '
+               'contype="5" conaffinity="5"/>')
+    return "\n    ".join(out)
 
 
 def build(scene="showcase", obj_pos=None):
@@ -475,11 +507,22 @@ def build(scene="showcase", obj_pos=None):
         forearm_frame = f'pos="0 0 {fz:.4f}" quat="0.7071068 0 -0.7071068 0"'
         stand_xml = (f'<geom type="cylinder" fromto="0 0 0 0 0 0.021" size="0.105" material="graphite" {VIS}/>'
                      f'<geom type="cylinder" fromto="0 0 0.021 0 0 {UPRIGHT_MOUNT_Z - 0.002}" size="0.03" material="graphite" {VIS}/>')
+    elif scene == "teleop":
+        forearm_frame = f'pos="0 0 {mount_z}" gravcomp="1"'
+        stand_xml = ""
     else:
         forearm_frame = f'pos="0 0 {mount_z}"'
         stand_xml = (f'<geom type="cylinder" fromto="{STAND_X} 0 0 {STAND_X} 0 {mount_z - FOREARM_B0:.3f}" size="0.012" material="alu" {VIS}/>'
                      f'<geom type="cylinder" fromto="{STAND_X} 0 0 {STAND_X} 0 0.008" size="0.06" material="graphite" {VIS}/>'
                      f'<geom type="cylinder" fromto="{STAND_X + 0.020} 0 {mount_z} {FOREARM_X0} 0 {mount_z}" size="0.026" material="graphite" {VIS}/>')
+    gantry_joints, gantry_acts = "", ""
+    if scene == "teleop":
+        gantry_joints = "\n".join(
+            f'      <joint name="gantry_{a}" type="slide" axis="{ax}" range="{f(*GANTRY_RANGE[a])}" damping="40" armature="1.0"/>'
+            for a, ax in (("x", "1 0 0"), ("y", "0 1 0"), ("z", "0 0 1")))
+        gantry_acts = "\n".join(
+            f'    <position name="gantry_{a}" joint="gantry_{a}" kp="5000" kv="250" ctrlrange="{f(*GANTRY_RANGE[a])}" forcerange="-80 80"/>'
+            for a in "xyz")
     xml = f"""<mujoco model="seventh_axis_hand_{scene}">
   <compiler angle="radian" autolimits="true"/>
   <option timestep="{P.PHYSICS_DT}" integrator="implicitfast" cone="elliptic" impratio="10" noslip_iterations="0">
@@ -511,6 +554,7 @@ def build(scene="showcase", obj_pos=None):
 {stand_xml}
     <body name="forearm" {forearm_frame}>
       <!-- roll bearing on the stand (stands in for the last joint of a robot arm) -->
+{gantry_joints}
       <joint name="forearm_roll" axis="1 0 0" range="{f(-0.2, math.pi + 0.2)}" damping="2.0" armature="0.01"/>
       <!-- 13 x 45 g + 2 x 110 g motors, 3 driver cards, MCU + power boards, PA12 shell, Al chassis -->
       <inertial pos="-0.200 0 -0.004" mass="1.35" diaginertia="0.0012 0.0165 0.0165"/>
@@ -542,6 +586,7 @@ def build(scene="showcase", obj_pos=None):
   <actuator>
     {chr(10).join("    " + a for a in acts)}
     {obj_act}
+{gantry_acts}
     <position name="roll" joint="forearm_roll" kp="60" kv="6" ctrlrange="{f(-0.2, math.pi + 0.2)}"/>
   </actuator>
   <sensor>
@@ -555,7 +600,7 @@ def build(scene="showcase", obj_pos=None):
 def write_all():
     os.makedirs(OUT_DIR, exist_ok=True)
     paths = []
-    for scene in ("showcase", "showcase_upright", "ball", "can", "egg"):
+    for scene in ("showcase", "showcase_upright", "ball", "can", "egg", "teleop"):
         p = os.path.join(OUT_DIR, f"hand_{scene}.xml")
         with open(p, "w") as fh:
             fh.write(build(scene))

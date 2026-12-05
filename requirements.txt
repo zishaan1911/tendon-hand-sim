@@ -1,0 +1,10 @@
+mujoco>=3.0
+numpy
+scipy
+matplotlib
+numba            # compiled electronics fast path (optional; falls back to numpy)
+mediapipe        # webcam hand tracking for `run.py teleop`
+opencv-python
+imageio
+imageio-ffmpeg
+pytest

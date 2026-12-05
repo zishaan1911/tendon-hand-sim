@@ -4,6 +4,9 @@ Seventh Axis Hand - simulation entry point.
   python run.py view   [demo]     live MuJoCo viewer with electronics overlay
   python run.py record [demo]     offline run -> output/<demo>/: telemetry.npz, dashboard.png, blender.json
   python run.py specs             print the actuator/electronics budget
+  python run.py bench [demo...]   score every demo (grasp held, slip, forces, chatter, power, heat)
+  python run.py teleop [--source camera|synth] [--scene teleop|showcase]
+                                  drive the hand with your own hand through the webcam
 
 demos: showcase (default), ball, can, egg
 
@@ -179,6 +182,17 @@ def specs():
 
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "view"
+    if cmd == "bench":
+        from sim.bench import main as bench_main
+        args = sys.argv[2:]
+        label = ""
+        if "--label" in args:
+            i = args.index("--label"); label = args[i + 1]; del args[i:i + 2]
+        bench_main(args or None, label=label)
+        sys.exit(0)
+    if cmd == "teleop":
+        from teleop.app import main as teleop_main
+        sys.exit(teleop_main(sys.argv[2:]))
     demo = sys.argv[2] if len(sys.argv) > 2 else "showcase"
     if cmd != "specs" and demo not in DEMOS:
         sys.exit(f"unknown demo '{demo}'. choose from: {', '.join(DEMOS)}")

@@ -1,0 +1,126 @@
+[
+ {
+  "time": "2026-12-06 03:16:09",
+  "label": "baseline",
+  "rows": [
+   {
+    "demo": "showcase",
+    "sim_s": 10.9,
+    "wall_s": 27.8,
+    "bus_min_V": 11.916,
+    "E_J": 62.4,
+    "Tw_max": 26.6,
+    "self_mm": 0.82,
+    "peak_tip_N": 30.0,
+    "chatter_N": 1.79
+   },
+   {
+    "demo": "ball",
+    "sim_s": 8.5,
+    "wall_s": 28.9,
+    "bus_min_V": 11.898,
+    "E_J": 56.0,
+    "Tw_max": 26.5,
+    "self_mm": 0.57,
+    "peak_tip_N": 25.5,
+    "chatter_N": 1.75,
+    "held": true,
+    "drop_mm": 130.4,
+    "peak_load_N": 12.0,
+    "slip_mm": 9.8
+   },
+   {
+    "demo": "can",
+    "sim_s": 6.9,
+    "wall_s": 25.7,
+    "bus_min_V": 11.9,
+    "E_J": 101.0,
+    "Tw_max": 29.1,
+    "self_mm": 0.29,
+    "peak_tip_N": 13.2,
+    "chatter_N": 2.39,
+    "held": true,
+    "drop_mm": 113.8,
+    "peak_load_N": 80.4,
+    "slip_mm": 6.4
+   },
+   {
+    "demo": "egg",
+    "sim_s": 7.7,
+    "wall_s": 24.6,
+    "bus_min_V": 11.847,
+    "E_J": 32.7,
+    "Tw_max": 25.5,
+    "self_mm": 1.64,
+    "peak_tip_N": 30.0,
+    "chatter_N": 2.12,
+    "held": false,
+    "drop_mm": 222.7,
+    "peak_load_N": 3.2,
+    "slip_mm": 654.0
+   }
+  ]
+ },
+ {
+  "time": "2026-12-06 03:17:38",
+  "label": "spring-compensated contact force limit",
+  "rows": [
+   {
+    "demo": "showcase",
+    "sim_s": 10.9,
+    "wall_s": 29.6,
+    "bus_min_V": 11.949,
+    "E_J": 48.1,
+    "Tw_max": 25.6,
+    "self_mm": 0.75,
+    "peak_tip_N": 22.6,
+    "chatter_N": 1.29
+   },
+   {
+    "demo": "ball",
+    "sim_s": 8.5,
+    "wall_s": 30.9,
+    "bus_min_V": 11.946,
+    "E_J": 59.1,
+    "Tw_max": 26.4,
+    "self_mm": 0.54,
+    "peak_tip_N": 14.0,
+    "chatter_N": 1.27,
+    "held": true,
+    "drop_mm": 130.2,
+    "peak_load_N": 13.4,
+    "slip_mm": 10.4
+   },
+   {
+    "demo": "can",
+    "sim_s": 6.9,
+    "wall_s": 29.5,
+    "bus_min_V": 11.887,
+    "E_J": 106.5,
+    "Tw_max": 29.1,
+    "self_mm": 0.41,
+    "peak_tip_N": 22.1,
+    "chatter_N": 3.94,
+    "held": true,
+    "drop_mm": 111.2,
+    "peak_load_N": 146.1,
+    "slip_mm": 7.7
+   },
+   {
+    "demo": "egg",
+    "sim_s": 7.7,
+    "wall_s": 30.7,
+    "bus_min_V": 11.962,
+    "E_J": 31.4,
+    "Tw_max": 25.5,
+    "self_mm": 0.56,
+    "peak_tip_N": 14.0,
+    "chatter_N": 0.93,
+    "held": true,
+    "drop_mm": 83.4,
+    "peak_load_N": 14.0,
+    "slip_mm": 3.4
+   }
+  ]
+ }
+]

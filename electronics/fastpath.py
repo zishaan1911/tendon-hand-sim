@@ -112,7 +112,7 @@ if AVAILABLE:
 if AVAILABLE:
     @njit(cache=True)
     def position_tick(counts, dt, x_offset, m_per_count, x_prev, v_est, k, x_ref, v_ref, kp, kd, ki_pos,
-                      pos_int, f_limit, F_cmd, R, i_ref, T_w_est, T_h_est, rth_wh, rth_ha, C_w, C_h,
+                      pos_int, f_hi, f_lo, F_cmd, R, i_ref, T_w_est, T_h_est, rth_wh, rth_ha, C_w, C_h,
                       t_max, i_peak, i_cont, derate, eta, Kt, omega_est, enabled, copper_alpha, ambient):
         """Firmware.position_tick, compiled. Mutates the firmware state arrays in place."""
         n = counts.shape[0]
@@ -125,14 +125,15 @@ if AVAILABLE:
             omega_est[j] = k[j] * v_est[j]
             e = x_ref[j] - x
             F = kp[j] * e + kd[j] * (v_ref[j] - v_est[j]) + pos_int[j]
-            lim = f_limit[j]
-            if abs(F) >= lim:
+            hi = f_hi[j]
+            lo = f_lo[j]
+            if F >= hi or F <= lo:
                 pi = pos_int[j] * 0.995
             else:
                 pi = pos_int[j] + ki_pos[j] * e * dt
-            pl = 0.3 * lim
+            pl = 0.3 * max(hi, -lo)
             pos_int[j] = min(max(pi, -pl), pl)
-            F = min(max(F, -lim), lim)
+            F = min(max(F, lo), hi)
             F_cmd[j] = F
             R_hot = R[j] * (1.0 + copper_alpha * (T_w_est[j] - 20.0))
             p = i_ref[j] * i_ref[j] * R_hot
