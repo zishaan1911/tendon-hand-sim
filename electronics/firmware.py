@@ -77,6 +77,7 @@ class Firmware:
         self.v_bus_meas = P.PSU_VOLTAGE
         self.i_bus_budget = 0.85 * P.PSU_CURRENT_LIMIT - P.LOGIC_CURRENT   # A available to the motors
         self.bus_scale = 1.0
+        self.f_fric = g(lambda a: a.k * a.motor.tau_coulomb)   # N at the cable, from the datasheet
         self.spring_est = np.zeros(n)        # cable load the return springs need (N), from joint encoders
         self.use_jit = True
 
@@ -89,8 +90,11 @@ class Firmware:
     def force_window(self):
         """Allowed cable-force range. The grip limit is a CONTACT force: the firmware adds its
         estimate of the return-spring load (from the joint encoders) so a gentle limit still
-        curls the finger, and the contact force stays near the limit whatever the posture."""
-        hi = np.minimum(self.f_limit * self.reflex_gain + np.maximum(self.spring_est, 0.0), self.f_limit_hw)
+        curls the finger, and the contact force stays near the limit whatever the posture.
+        It also adds the datasheet brush + gearhead Coulomb friction (referred to the cable),
+        without which a gentle limit could never break the transmission free."""
+        hi = np.minimum(self.f_limit * self.reflex_gain + np.maximum(self.spring_est, 0.0) + self.f_fric,
+                        self.f_limit_hw)
         lo = -self.f_limit
         return np.ascontiguousarray(hi, float), np.ascontiguousarray(lo, float)
 

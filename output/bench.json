@@ -313,5 +313,43 @@
     "lift_mm": 106.7
    }
   ]
+ },
+ {
+  "time": "2026-12-06 03:50:50",
+  "label": "friction feed-forward",
+  "rows": [
+   {
+    "demo": "egg",
+    "sim_s": 7.7,
+    "wall_s": 18.6,
+    "bus_min_V": 11.953,
+    "E_J": 40.1,
+    "Tw_max": 25.9,
+    "self_mm": 0.68,
+    "peak_tip_N": 17.3,
+    "reflexes": 0,
+    "chatter_N": 1.15,
+    "held": true,
+    "drop_mm": 83.8,
+    "peak_load_N": 25.3,
+    "slip_mm": 5.1
+   },
+   {
+    "demo": "ball",
+    "sim_s": 8.5,
+    "wall_s": 18.8,
+    "bus_min_V": 11.943,
+    "E_J": 70.3,
+    "Tw_max": 26.9,
+    "self_mm": 0.63,
+    "peak_tip_N": 15.5,
+    "reflexes": 0,
+    "chatter_N": 1.52,
+    "held": true,
+    "drop_mm": 130.1,
+    "peak_load_N": 16.0,
+    "slip_mm": 11.0
+   }
+  ]
  }
 ]

@@ -50,7 +50,7 @@ WAVE = [merge(curl(80, 95, None, FINGERS4[:k]), {"thumb_rot": 20}) for k in rang
 CUP = merge(curl(15, 20), {"thumb_rot": 35, "thumb_mcp": 10})
 G_BALL = {"fingers": 25, "thumb": 35}
 G_CAN = {"fingers": 60, "thumb": 70}
-G_EGG = {"fingers": 12, "thumb": 14}
+G_EGG = {"fingers": 7, "thumb": 9}
 FULL = {"all": 1000.0}                  # hardware peak on every channel
 POWER_PRE = merge(curl(25, 25), {"thumb_rot": 80, "thumb_flex": 0})
 POWER = merge(curl(90, 100, 75), {"thumb_rot": 85, "thumb_flex": 30, "thumb_mcp": 40, "thumb_ip": 40})
@@ -140,7 +140,7 @@ DEMOS = {
     ],
     "egg": [
         K(0.6, CUP, "egg in the palm"),
-        K(0.9, POWER, "gentle grasp (12 N contact limit)", flim=G_EGG),
+        K(0.9, POWER, "gentle grasp (7 N contact limit)", flim=G_EGG),
         K(0.4, POWER, "", flim=G_EGG),
         K(1.8, POWER, "roll palm-down without crushing", flim=G_EGG, roll=0),
         K(1.5, POWER, "hold", flim=G_EGG),
