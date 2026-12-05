@@ -13,6 +13,7 @@ Loops per channel:
 import numpy as np
 
 from hand import params as P
+from electronics import fastpath
 
 
 class Firmware:
@@ -64,12 +65,13 @@ class Firmware:
         self.T_h_est = np.full(n, P.AMBIENT_C)
         self.derate = np.ones(n)
         self.enabled = True
+        self.use_jit = True
 
     # -- startup: encoders are incremental, so the firmware zeros them at the rest pose
     def home(self, x_true):
-        self.x_offset = x_true.copy()
-        self.x_ref = x_true.copy()
-        self.x_prev = x_true.copy()
+        self.x_offset = np.array(x_true, float)
+        self.x_ref = np.array(x_true, float)
+        self.x_prev = np.array(x_true, float)
 
     def set_force_limit(self, f):
         self.f_limit = np.minimum(np.asarray(f, float), self.f_limit_hw)
@@ -78,6 +80,18 @@ class Firmware:
         return self.x_offset + counts * self.m_per_count
 
     def position_tick(self, counts, dt):
+        if fastpath.AVAILABLE and self.use_jit:
+            # arrays the player may have replaced with new objects must be float64 contiguous
+            self.x_ref = np.ascontiguousarray(self.x_ref, float)
+            self.v_ref = np.ascontiguousarray(self.v_ref, float)
+            self.f_limit = np.ascontiguousarray(self.f_limit, float)
+            fastpath.position_tick(counts, dt, self.x_offset, self.m_per_count, self.x_prev, self.v_est,
+                                   self.k, self.x_ref, self.v_ref, self.kp, self.kd, self.ki_pos, self.pos_int,
+                                   self.f_limit, self.F_cmd, self.R, self.i_ref, self.T_w_est, self.T_h_est,
+                                   self.rth_wh, self.rth_ha, self.C_w, self.C_h, self.t_max, self.i_peak,
+                                   self.i_cont, self.derate, self.eta, self.Kt, self.omega_est, self.enabled,
+                                   P.COPPER_ALPHA, P.AMBIENT_C)
+            return
         x = self.position_from_counts(counts)
         v_raw = (x - self.x_prev) / dt
         self.x_prev = x

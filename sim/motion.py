@@ -94,13 +94,26 @@ class HumanPlayer:
                 lab = k["label"]
         return lab
 
-    def _x(self, t):
-        x = np.empty(len(self.splines))
-        v = np.empty(len(self.splines))
+    def _tables(self):
+        """Sample every actuator spline once on a 0.5 ms grid; update() then just looks it up.
+        (Evaluating 15 scipy splines per physics step used to cost more than the physics.)"""
+        dt = 0.0005
+        tg = np.arange(0.0, self.duration + 2 * dt, dt)
+        n = len(self.splines)
+        X = np.empty((len(tg), n)); V = np.empty((len(tg), n))
         for i, sp in enumerate(self.splines):
-            tt = min(max(t, self.tmin[i]), self.tmax[i])
-            x[i] = sp(tt)
-            v[i] = sp(tt, 1) if self.tmin[i] < t < self.tmax[i] else 0.0
+            tt = np.clip(tg, self.tmin[i], self.tmax[i])
+            X[:, i] = sp(tt)
+            V[:, i] = np.where((tg > self.tmin[i]) & (tg < self.tmax[i]), sp(tt, 1), 0.0)
+        self._tg_dt, self._X, self._V = dt, X, V
+
+    def _x(self, t):
+        if not hasattr(self, "_X"):
+            self._tables()
+        f = min(max(t, 0.0), self.duration) / self._tg_dt
+        k = int(f); w = f - k
+        x = self._X[k] * (1 - w) + self._X[k + 1] * w
+        v = self._V[k] * (1 - w) + self._V[k + 1] * w
         ph = 2 * np.pi * self.drift_f * t + self.drift_p
         x += self.drift_a * np.sin(ph).sum(1) / 3
         v += self.drift_a * (2 * np.pi * self.drift_f * np.cos(ph)).sum(1) / 3

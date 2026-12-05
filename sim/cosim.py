@@ -17,6 +17,7 @@ from hand.actuation import ACTUATORS, ACT_INDEX
 from hand import build_mjcf
 from electronics.models import MotorBank, PowerBus, Sensors
 from electronics.firmware import Firmware
+from electronics import fastpath
 
 TACTILE_NAMES = ["thumb", "index", "middle", "ring", "little"]
 
@@ -77,12 +78,17 @@ class CoSim:
         self.q_meas = np.zeros(len(self.hinge_names))
         self.p_cu = np.zeros(self.n)
         self.i_mean = np.zeros(self.n)
+        self.log_every = 1          # telemetry rows every N control ticks
         self.tel = Telemetry()
         self._step_count = 0
         self._ctrl_every = int(round(P.CONTROL_DT / P.PHYSICS_DT))
         self.substeps = max(1, int(round(current_loop_hz * P.PHYSICS_DT)))
         self.sub_dt = P.PHYSICS_DT / self.substeps
         self.p_in = np.zeros(self.n)
+        self.use_jit = True
+        if fastpath.AVAILABLE:
+            fastpath.seed(seed)
+        self.motors.duty = np.zeros(self.n)
 
     # ------------------------------------------------------------------ targets
     def joint_targets_to_x(self, pose):
@@ -111,9 +117,22 @@ class CoSim:
             self.q_meas = self.sensors.joint_angles(d.qpos[self.hinge_qadr])
             f_true = d.sensordata[self.tactile_adr]
             self.tactile = self.sensors.tactile(f_true, P.CONTROL_DT)
-            self._log()
+            if (self._step_count // self._ctrl_every) % self.log_every == 0:
+                self._log()
 
         omega = self.k * d.ten_velocity[self.ten_id]
+        if fastpath.AVAILABLE and self.use_jit:
+            self._electrical(omega)
+            i_sum, i2_sum = mb._i_sum, mb._i2_sum
+            S = mb._k
+            fastpath.physics_tail(i_sum, i2_sum, S, mb.R20, mb.Kt20, mb.T_w, mb.T_h, mb.tau_c, mb.b, omega,
+                                  mb.rth_wh, mb.rth_ha, mb.C_w, mb.C_h, dt, self.k, self.eta,
+                                  P.COPPER_ALPHA, P.MAGNET_ALPHA, P.AMBIENT_C, self.F, self.i_mean, self.p_cu)
+            i_sum[:] = 0; i2_sum[:] = 0; mb._pin_sum[:] = 0; mb._k = 0
+            d.ctrl[self.act_id] = self.F
+            mujoco.mj_step(m, d)
+            self._step_count += 1
+            return
         self._electrical(omega)
         tau, self.i_mean, self.p_in, self.p_cu = mb.end_physics_step(omega, dt)
         # Gearbox + cable losses as load-dependent Coulomb friction (regularised at ~10 rad/s):
@@ -128,6 +147,22 @@ class CoSim:
         self._step_count += 1
 
     def _electrical(self, omega):
+        if fastpath.AVAILABLE and self.use_jit:
+            mb, fw, bus = self.motors, self.fw, self.bus
+            R_tot = mb.R() + mb.rds
+            i_sum = np.zeros(self.n); i2_sum = np.zeros(self.n)
+            vb, i_sup, e_sup = fastpath.electrical(
+                self.substeps, self.sub_dt, R_tot, mb.L, mb.Kt() * omega, mb.i_noise, mb.adc_lsb,
+                mb.pwm_steps, fw.i_ref.astype(float), fw.kp_i, fw.ki_i, fw.Kt * fw.omega_est,
+                float(mb.quiescent.sum()) + P.LOGIC_CURRENT, bus.C, bus.rs, P.PSU_VOLTAGE,
+                P.PSU_CURRENT_LIMIT, mb.i, fw.i_int, bus.v, i_sum, i2_sum, mb.duty)
+            bus.v, bus.i_supply = vb, i_sup
+            bus.e_supplied += e_sup
+            mb._i_sum += i_sum; mb._i2_sum += i2_sum; mb._k += self.substeps
+            return
+        self._electrical_numpy(omega)
+
+    def _electrical_numpy(self, omega):
         """Current loop (firmware) + H-bridge + winding + bus, fused for speed.
 
         Same equations as MotorBank.substep / Firmware.current_tick / PowerBus.substep, with
