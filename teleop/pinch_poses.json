@@ -1,0 +1,38 @@
+{
+ "index": {
+  "thumb_rot": 1.549262747397399,
+  "thumb_flex": -0.22737301660942547,
+  "thumb_mcp": -0.174533,
+  "thumb_ip": -0.261799,
+  "index_mcp": 1.204652026725678,
+  "index_pip": 0.23681700358654514,
+  "index_dip": 0.0
+ },
+ "middle": {
+  "thumb_rot": 1.056261480536029,
+  "thumb_flex": -0.261799,
+  "thumb_mcp": 1.0472,
+  "thumb_ip": 1.3726597590986283,
+  "middle_mcp": 1.5166307410981836,
+  "middle_pip": 1.7138675412332545,
+  "middle_dip": 1.39626
+ },
+ "ring": {
+  "thumb_rot": 0.9502288654229942,
+  "thumb_flex": 0.05305827117442443,
+  "thumb_mcp": 1.0472,
+  "thumb_ip": 1.0679212103471483,
+  "ring_mcp": 1.467608205092247,
+  "ring_pip": 1.8326,
+  "ring_dip": 1.39626
+ },
+ "little": {
+  "thumb_rot": 0.9002317535009912,
+  "thumb_flex": 0.31610167037645415,
+  "thumb_mcp": 1.0472,
+  "thumb_ip": 0.6743984886249685,
+  "little_mcp": 1.5708,
+  "little_pip": 1.8326,
+  "little_dip": 1.39626
+ }
+}
