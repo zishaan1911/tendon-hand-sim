@@ -26,7 +26,16 @@ class Firmware:
         self.Kt = g(lambda a: a.motor.Kt)            # nominal
         self.R = g(lambda a: a.motor.R20 + a.driver.rds_on)
         self.L = g(lambda a: a.motor.L)
-        self.i_cont = g(lambda a: a.motor.i_cont)
+        self.i_cont_datasheet = g(lambda a: a.motor.i_cont)
+        # The datasheet continuous rating assumes the maker's heat-sinking. Mounted in the forearm
+        # (rth_ha) the 16 mm motor would settle ~150 C at its 0.85 A rating, over the 125 C limit.
+        # The derating floor is therefore the current whose steady state stays 15 C under t_max,
+        # from the same two-node thermal model the firmware runs.
+        T_lim = g(lambda a: a.motor.t_max - 15.0)
+        R_hot = g(lambda a: a.motor.R20) * (1 + P.COPPER_ALPHA * (T_lim - 20.0))
+        rth = g(lambda a: a.motor.rth_wh + a.motor.rth_ha)
+        self.i_safe = np.sqrt((T_lim - P.AMBIENT_C) / (R_hot * rth))
+        self.i_cont = np.minimum(self.i_cont_datasheet, self.i_safe)
         self.i_peak = g(lambda a: a.motor.i_peak)
         self.t_max = g(lambda a: a.motor.t_max)
         self.rth_wh = g(lambda a: a.motor.rth_wh)

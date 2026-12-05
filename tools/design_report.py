@@ -160,9 +160,17 @@ def main():
             for i, t in zip(currents[::2], tt[::2])]
     L.append(md_table(["current A", "time to 90 C (s)", "steady-state winding C"], rows))
     L.append("\n![thermal](thermal.png)\n")
+    from electronics.firmware import Firmware
+    fwm = Firmware(ACTUATORS)
     L.append("The firmware runs the same two-node model on its own current readings and derates "
-             "from peak toward continuous current between 90 C and 115 C, so a stalled grip "
-             "weakens gracefully instead of cooking a winding.\n")
+             "from peak current between 90 C and 115 C, so a stalled grip weakens gracefully "
+             "instead of cooking a winding.\n")
+    L.append(f"**Finding (fixed):** mounted in the forearm, the 16 mm motor's datasheet continuous "
+             f"rating ({P.CORELESS_16.i_cont:.2f} A) settles at {steady_state_T(P.CORELESS_16.i_cont, mot):.0f} C, over its "
+             f"{mot.t_max:.0f} C limit: the datasheet assumes better heat-sinking. The derating floor is now the "
+             f"thermally safe current from the firmware's own model, {fwm.i_safe[0]:.2f} A (16 mm) and "
+             f"{fwm.i_safe[-1]:.2f} A (22 mm), which settle at 110 C. `tests/test_sim.py` holds a full-force "
+             f"stall for 20 minutes and checks every winding stays under its limit (it fails with the old floor).\n")
 
     # ---------------------------------------------------------------- power
     L.append("## 5. Power budget\n")

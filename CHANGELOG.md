@@ -32,6 +32,7 @@ grasps, the Monte-Carlo run `python sim/bench.py mc 12` (12 perturbed runs per g
 | gearbox + brush friction as **load-dependent Coulomb friction on the cable, solved by MuJoCo's constraint solver** | the old regularised efficiency switch flipped back and forth at zero speed: 338 Hz, ±15 N buzz in stalled grips | true stiction; can-grip chatter 3.9 → 2.7 N |
 | firmware **friction feed-forward** (datasheet brush/gear friction ≈ 5.9 N at the cable) | with real stiction, a gentle limit could never break the transmission free | low-force grips work; **Monte-Carlo can 92 % → 100 %** |
 | firmware **bus-current budget** | 13 × 2 A + 2 × 6 A peak can far exceed the 15 A supply | stress test: supply peak 12.4 → 9.7 A, bus min 11.35 → 11.50 V |
+| firmware **thermal derating floor** = thermally safe current (0.73 A) instead of the datasheet 0.85 A | the design report showed the datasheet rating settles at ~150 C in the forearm (limit 125 C): a long stalled grip would slowly cook a motor | 20-min full-force stall test fails before, passes after with 13 C margin |
 | slip reflex (opt-in, `HAND_REFLEX=1`) | human-like grip boost on sudden fingertip unloading | measured: no change in grasp success, +4 N peak egg load, so **off by default** |
 | egg grip 8 → 7 N fingers (with feed-forward) | keep peak load under the ~25 N crack threshold | MC egg: 100 % held, peak load 13.6 N mean / 20.1 N max |
 

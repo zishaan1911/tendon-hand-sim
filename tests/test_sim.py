@@ -46,3 +46,35 @@ def test_teleop_tracks_synthetic_user():
     r = run_headless("teleop", seconds=4.0, hz=4000, verbose=False)
     assert r["mean_mcp_err_deg"] is not None and r["mean_mcp_err_deg"] < 8.0, r
     assert r["bus_min_V"] > 11.0
+
+
+def test_stalled_grip_never_overheats():
+    """20 minutes of full-force stall: firmware derating must keep every winding under t_max.
+    (Plant = the same two-node thermal model with the true, unit-varied resistance.)"""
+    from electronics.firmware import Firmware
+    from hand.actuation import ACTUATORS
+    from hand import params as P
+    fw = Firmware(ACTUATORS)
+    if os.environ.get("CHECK_OLD_FLOOR"):
+        fw.i_cont = fw.i_cont_datasheet
+    n = fw.n
+    fw.home(np.zeros(n))
+    fw.x_ref = np.full(n, 0.05)                   # far beyond reach: force command saturates
+    R20 = np.array([a.motor.R20 for a in ACTUATORS]) * 1.03          # a worst-case (hot-running) unit
+    Cw = np.array([a.motor.tau_w / a.motor.rth_wh for a in ACTUATORS])
+    Ch = np.array([a.motor.tau_h / a.motor.rth_ha for a in ACTUATORS])
+    rwh = np.array([a.motor.rth_wh for a in ACTUATORS]); rha = np.array([a.motor.rth_ha for a in ACTUATORS])
+    tmax = np.array([a.motor.t_max for a in ACTUATORS])
+    Tw = np.full(n, P.AMBIENT_C); Th = Tw.copy()
+    dt = 0.01
+    peak = -np.inf
+    for k in range(int(1200 / dt)):
+        fw.position_tick(np.zeros(n), dt)
+        i = fw.i_ref
+        R = R20 * (1 + P.COPPER_ALPHA * (Tw - 20))
+        q_wh = (Tw - Th) / rwh; q_ha = (Th - P.AMBIENT_C) / rha
+        Tw = Tw + dt * (i * i * R - q_wh) / Cw
+        Th = Th + dt * (q_wh - q_ha) / Ch
+        peak = max(peak, float(np.max(Tw - tmax)))
+    assert peak < 0.0, f"winding exceeded t_max by {peak:.1f} C"
+    print(f"hottest winding margin to t_max: {-peak:.1f} C")

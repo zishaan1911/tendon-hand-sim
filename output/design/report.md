@@ -93,7 +93,9 @@ For scale: a human index fingertip produces 30-50 N; everyday grasping uses 2-10
 
 ![thermal](thermal.png)
 
-The firmware runs the same two-node model on its own current readings and derates from peak toward continuous current between 90 C and 115 C, so a stalled grip weakens gracefully instead of cooking a winding.
+The firmware runs the same two-node model on its own current readings and derates from peak current between 90 C and 115 C, so a stalled grip weakens gracefully instead of cooking a winding.
+
+**Finding (fixed):** mounted in the forearm, the 16 mm motor's datasheet continuous rating (0.85 A) settles at 157 C, over its 125 C limit: the datasheet assumes better heat-sinking. The derating floor is now the thermally safe current from the firmware's own model, 0.73 A (16 mm) and 2.14 A (22 mm), which settle at 110 C. `tests/test_sim.py` holds a full-force stall for 20 minutes and checks every winding stays under its limit (it fails with the old floor).
 
 ## 5. Power budget
 
