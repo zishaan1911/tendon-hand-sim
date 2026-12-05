@@ -456,11 +456,11 @@ def teleop_objects():
          '<geom name="ball" class="obj" type="sphere" size="0.0335" mass="0.058" material="ball" friction="0.9 0.01 0.001"/>'),
         ("can", (0.150, -0.015, 0.0577),
          '<geom name="can" class="obj" type="cylinder" size="0.033 0.0575" mass="0.35" material="can" friction="0.6 0.01 0.001"/>'),
-        ("cube", (0.140, -0.135, 0.0251),
+        ("cube", (0.140, -0.175, 0.0251),
          '<geom name="cube" class="obj" type="box" size="0.025 0.025 0.025" mass="0.10" material="cube" friction="0.8 0.01 0.001"/>'),
         ("egg", (0.040, 0.170, 0.0222),
          '<geom name="egg" class="obj" type="ellipsoid" size="0.0285 0.022 0.022" mass="0.058" material="egg" friction="0.55 0.01 0.001"/>'),
-        ("peg", (0.030, -0.180, 0.040),
+        ("peg", (0.000, -0.200, 0.040),
          '<geom name="peg" class="obj" type="capsule" size="0.009 0.030" mass="0.025" material="label" friction="0.8 0.01 0.001"/>'),
     ]
     out = []

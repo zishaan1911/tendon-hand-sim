@@ -188,7 +188,7 @@ def opened(pose, deg=30.0):
 OBJECTS = {   # must match hand/build_mjcf.py:teleop_objects
     "ball": {"kind": "sphere", "pos": (0.150, 0.110, 0.0335), "size": (0.0335,)},
     "can": {"kind": "cylinder", "pos": (0.150, -0.015, 0.0577), "size": (0.033, 0.0575)},
-    "cube": {"kind": "box", "pos": (0.140, -0.135, 0.0251), "size": (0.025, 0.025, 0.025)},
+    "cube": {"kind": "box", "pos": (0.140, -0.175, 0.0251), "size": (0.025, 0.025, 0.025)},
 }
 
 if __name__ == "__main__":

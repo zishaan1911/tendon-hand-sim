@@ -41,12 +41,20 @@ def make(demo, seconds=None, size=(960, 540), cam="hero", fps=30, hz=20000, out=
     r = mujoco.Renderer(sim.m, H, W)
     opt = mujoco.MjvOption()
     opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTFORCE] = 0
-    if cam == "free":
+    from hand.build_mjcf import is_gantry_scene
+    if cam == "hero" and is_gantry_scene(demo):
+        cam = "free"                                     # the fixed hero camera is too close for the table scene
+    if cam == "free" and is_gantry_scene(demo):
+        camera = mujoco.MjvCamera()
+        camera.lookat[:] = (0.04, 0.0, 0.07)
+        camera.distance, camera.azimuth, camera.elevation = 0.95, 150, -28
+    elif cam == "free":
         camera = mujoco.MjvCamera()
         camera.lookat[:] = (0.05, 0.0, 0.20) if not demo.endswith("upright") else (0.0, 0.0, 0.40)
         camera.distance, camera.azimuth, camera.elevation = 0.65, 140, -20
     else:
         camera = cam
+    az0 = camera.azimuth if cam == "free" else 0.0
     out = out or os.path.join(HERE, "output", demo, f"{demo}_preview.mp4")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     wr = imageio.get_writer(out, fps=fps, quality=8, macro_block_size=8)
@@ -59,7 +67,7 @@ def make(demo, seconds=None, size=(960, 540), cam="hero", fps=30, hz=20000, out=
         if sim.time >= next_t:
             next_t += 1.0 / fps
             if cam == "free":
-                camera.azimuth = 140 + 25 * np.sin(sim.time * 0.3)
+                camera.azimuth = az0 + 20 * np.sin(sim.time * 0.25)    # slow drift around the scene
             r.update_scene(sim.d, camera, opt)
             img = Image.fromarray(r.render())
             d = ImageDraw.Draw(img, "RGBA")

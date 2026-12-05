@@ -351,5 +351,41 @@
     "slip_mm": 11.0
    }
   ]
+ },
+ {
+  "time": "2026-12-06 03:59:07",
+  "label": "cube moved away from can",
+  "rows": [
+   {
+    "demo": "pick_cube",
+    "sim_s": 8.9,
+    "wall_s": 20.6,
+    "bus_min_V": 11.841,
+    "E_J": 97.0,
+    "Tw_max": 33.0,
+    "self_mm": 0.64,
+    "peak_tip_N": 8.9,
+    "reflexes": 0,
+    "chatter_N": 1.42,
+    "held": true,
+    "drop_mm": null,
+    "lift_mm": 156.4
+   },
+   {
+    "demo": "pick_ball",
+    "sim_s": 8.9,
+    "wall_s": 20.5,
+    "bus_min_V": 11.957,
+    "E_J": 51.9,
+    "Tw_max": 26.2,
+    "self_mm": 0.55,
+    "peak_tip_N": 6.4,
+    "reflexes": 0,
+    "chatter_N": 1.61,
+    "held": true,
+    "drop_mm": null,
+    "lift_mm": 158.0
+   }
+  ]
  }
 ]
