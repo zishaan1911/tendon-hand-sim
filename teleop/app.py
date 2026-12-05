@@ -186,7 +186,7 @@ def hud_lines(ctl, sim, tracker, rt_factor, extra=""):
     return lines
 
 
-def run_live(scene="teleop", source="camera", camera=0, hz=10000, record=None, save_motion=None):
+def run_live(scene="teleop", source="camera", camera=0, hz=10000, record=None, save_motion=None, seconds=None):
     import cv2
     import mujoco
     import mujoco.viewer
@@ -224,7 +224,10 @@ def run_live(scene="teleop", source="camera", camera=0, hz=10000, record=None, s
         v.cam.distance, v.cam.azimuth, v.cam.elevation = VIEW[1:]
         wall0, sim0 = time.perf_counter(), sim.time
         rt_factor = 1.0
+        t_start = time.perf_counter()
         while v.is_running():
+            if seconds and time.perf_counter() - t_start > seconds:
+                break
             obs = tracker.latest()
             if obs is not None and obs.seq != last_seq:
                 last_seq = obs.seq
@@ -383,13 +386,14 @@ def main(argv):
     ap.add_argument("--record", help="also write an mp4 of the session (sim view + camera inset)")
     ap.add_argument("--save-motion", help="save the session's targets to a JSON file (replay with run.py replay)")
     ap.add_argument("--headless", action="store_true", help="no windows (synthetic source only)")
-    ap.add_argument("--seconds", type=float, default=20.0)
+    ap.add_argument("--seconds", type=float, default=20.0, help="headless run length; live: quit after this long")
     ap.add_argument("--video", help="headless: write an mp4")
     a = ap.parse_args(argv)
     if a.headless:
         run_headless(a.scene, a.seconds, a.video, save_motion=a.save_motion)
     else:
-        run_live(a.scene, a.source, a.camera, a.hz, a.record, a.save_motion)
+        run_live(a.scene, a.source, a.camera, a.hz, a.record, a.save_motion,
+                 seconds=a.seconds if "--seconds" in argv else None)
 
 
 if __name__ == "__main__":

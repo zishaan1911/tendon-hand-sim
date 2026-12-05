@@ -511,10 +511,14 @@
     </body>
 <body name="obj_ball" pos="0.15 0.11 0.0335"><freejoint name="obj_ball"/><geom name="ball" class="obj" type="sphere" size="0.0335" mass="0.058" material="ball" friction="0.9 0.01 0.001"/></body>
     <body name="obj_can" pos="0.15 -0.015 0.0577"><freejoint name="obj_can"/><geom name="can" class="obj" type="cylinder" size="0.033 0.0575" mass="0.35" material="can" friction="0.6 0.01 0.001"/></body>
-    <body name="obj_cube" pos="0.14 -0.135 0.0251"><freejoint name="obj_cube"/><geom name="cube" class="obj" type="box" size="0.025 0.025 0.025" mass="0.10" material="cube" friction="0.8 0.01 0.001"/></body>
+    <body name="obj_cube" pos="0.14 -0.175 0.0251"><freejoint name="obj_cube"/><geom name="cube" class="obj" type="box" size="0.025 0.025 0.025" mass="0.10" material="cube" friction="0.8 0.01 0.001"/></body>
     <body name="obj_egg" pos="0.04 0.17 0.0222"><freejoint name="obj_egg"/><geom name="egg" class="obj" type="ellipsoid" size="0.0285 0.022 0.022" mass="0.058" material="egg" friction="0.55 0.01 0.001"/></body>
-    <body name="obj_peg" pos="0.03 -0.18 0.04"><freejoint name="obj_peg"/><geom name="peg" class="obj" type="capsule" size="0.009 0.030" mass="0.025" material="label" friction="0.8 0.01 0.001"/></body>
-    <geom name="tray" type="box" pos="-0.02 0 0.002" size="0.05 0.05 0.002" material="tray" contype="5" conaffinity="5"/>
+    <body name="obj_peg" pos="0 -0.2 0.04"><freejoint name="obj_peg"/><geom name="peg" class="obj" type="capsule" size="0.009 0.030" mass="0.025" material="label" friction="0.8 0.01 0.001"/></body>
+    <geom name="tray" type="box" pos="-0.02 0 0.002" size="0.065 0.065 0.002" material="tray" contype="5" conaffinity="5"/>
+    <geom type="box" pos="-0.02 0.063 0.008" size="0.065 0.002 0.008" material="tray" contype="5" conaffinity="5"/>
+    <geom type="box" pos="-0.02 -0.063 0.008" size="0.065 0.002 0.008" material="tray" contype="5" conaffinity="5"/>
+    <geom type="box" pos="0.043 0 0.008" size="0.002 0.065 0.008" material="tray" contype="5" conaffinity="5"/>
+    <geom type="box" pos="-0.083 0 0.008" size="0.002 0.065 0.008" material="tray" contype="5" conaffinity="5"/>
   </worldbody>
   <contact>
     <exclude body1="palm" body2="index_prox"/><exclude body1="palm" body2="middle_prox"/><exclude body1="palm" body2="ring_prox"/><exclude body1="palm" body2="little_prox"/><exclude body1="palm" body2="thumb_meta"/><exclude body1="palm" body2="thumb_cmc"/><exclude body1="index_prox" body2="thumb_meta"/>
