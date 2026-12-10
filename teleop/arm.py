@@ -141,3 +141,46 @@ class ArmModel:
         return q, wrist
 
 
+@dataclass
+class ArmTarget:
+    q: np.ndarray                          # shoulder_flex, shoulder_abd, shoulder_rot, elbow (rad)
+    roll: float = 0.0
+    wrist_dev: float = 0.0
+    wrist_flex: float = 0.0
+    side: int = 1                          # +1 right arm, -1 left arm (drives the robot mirrored)
+    arm_ok: bool = True
+    wrist_ok: bool = True
+    debug: dict = field(default_factory=dict)
+
+    def as_dict(self):
+        return dict(zip(JOINTS, (float(v) for v in self.q)))
+
+
+class ArmRetargeter:
+    def __init__(self, model=None, smooth=True, depth_assist=0.85, follow_torso=True, min_vis=0.4):
+        self.model = model or ArmModel()
+        self.smooth = smooth
+        self.depth_assist = depth_assist
+        self.follow_torso = follow_torso
+        self.min_vis = min_vis
+        self.side = 1
+        self._side_known = False
+        self._side_votes = 0
+        self.prev_q = np.array([B.ARM_HOME[n] for n in JOINTS])
+        self.prev_wrist = (0.0, 0.0, 0.0)
+        self.bone = {"upper": None, "fore": None}
+        self._planar = {"upper": deque(maxlen=3000), "fore": deque(maxlen=3000)}
+        self.yaw = None
+        self.hand_depth_sign = 1.0                 # +1 if the hand model's depth agrees with Pose's
+        self._hand_sign_ev = 0.0
+        self.wrist_zero = np.zeros(2)              # (dev, flex) offsets set by calibrate()
+        self._calibrate = False
+        self.f_q = OneEuro(1.0, 0.8)
+        self.f_wrist = OneEuro(1.0, 0.5)
+        self.f_yaw = OneEuro(0.15, 0.05)
+
+    def calibrate(self):
+        """The next frame's wrist flexion/deviation become zero (hold your wrist straight)."""
+        self._calibrate = True
+
+    # ------------------------------------------------------------------ helpers
