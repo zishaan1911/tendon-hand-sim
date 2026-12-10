@@ -1,9 +1,10 @@
 """
 Hand tracking sources for the teleop.
 
-CameraTracker  webcam -> MediaPipe HandLandmarker (runs in a background thread so the physics
-               loop never waits for the camera). Frames are mirrored for display (selfie view);
-               nothing is saved to disk.
+CameraTracker  webcam -> MediaPipe HandLandmarker, plus PoseLandmarker (shoulders, elbows, wrists)
+               when the whole arm drives the robot. Runs in a background thread so the physics
+               loop never waits for the camera. Frames are mirrored for display (selfie view) and
+               both models see the mirrored frame; nothing is saved to disk.
 SynthTracker   the scripted synthetic user from teleop/synth.py, for running without a camera.
 
 Both expose .latest() -> Observation or None, and .frame() -> BGR preview image or None.
@@ -30,13 +31,32 @@ CONNECTIONS = [(0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (
 
 @dataclass
 class Observation:
-    world: np.ndarray        # 21 x 3, metres
+    world: np.ndarray        # 21 x 3, metres (None: no hand in this frame, only the arm)
     image: np.ndarray        # 21 x 3, normalised image coords (x, y in [0, 1]) of the displayed frame
     handedness: str
     score: float
     t: float                 # capture time (time.perf_counter)
     seq: int
     aspect: float = 4 / 3
+    pose_world: np.ndarray = None    # 33 x 3 MediaPipe Pose world landmarks (metres, hip-centred)
+    pose_image: np.ndarray = None    # 33 x 3 normalised image coords
+    pose_vis: np.ndarray = None      # 33 visibility scores
+    mirrored: bool = True            # landmarks come from the selfie-flipped frame
+
+
+def draw_arm(img, pose_image, vis=None):
+    import cv2
+    from teleop.arm import ARM_LINKS
+    h, w = img.shape[:2]
+    pts = [(int(p[0] * w), int(p[1] * h)) for p in pose_image]
+    for a, b in ARM_LINKS:
+        if vis is not None and min(vis[a], vis[b]) < 0.4:
+            continue
+        cv2.line(img, pts[a], pts[b], (255, 255, 255), 5, cv2.LINE_AA)
+        cv2.line(img, pts[a], pts[b], (255, 160, 60), 3, cv2.LINE_AA)
+    for i in (11, 12, 13, 14, 15, 16):
+        if vis is None or vis[i] >= 0.4:
+            cv2.circle(img, pts[i], 6, (255, 120, 30), -1, cv2.LINE_AA)
 
 
 def draw_landmarks(img, image_lm, color=(80, 220, 255)):
