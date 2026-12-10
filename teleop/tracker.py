@@ -208,9 +208,12 @@ class CameraTracker:
 class SynthTracker:
     """Scripted synthetic user at 30 Hz, driven by simulated time (deterministic)."""
 
-    def __init__(self, kin, mirror=True, clock=None):
-        from teleop.synth import ScriptedUser
-        self.user = ScriptedUser(kin, mirror=mirror)
+    def __init__(self, kin, mirror=True, clock=None, arm=False, side=1, noise=0.0, depth_scale=1.0, seed=0):
+        from teleop.synth import ScriptedUser, ScriptedArmUser
+        self.arm = arm
+        self.user = ScriptedArmUser(kin, mirror=mirror, side=side) if arm else ScriptedUser(kin, mirror=mirror)
+        self.noise, self.depth_scale = noise, depth_scale
+        self.rng = np.random.default_rng(seed)
         self.clock = clock or time.perf_counter
         self.t0 = self.clock()
         self.seq = 0
@@ -222,9 +225,16 @@ class SynthTracker:
         t = self.clock() - self.t0
         k = int(t * 30)
         if self._last is None or k != self._last.seq:
-            world, img, pose = self.user.sample(k / 30)
-            self.truth = pose
-            self._last = Observation(world, img, "Right", 1.0, self.t0 + k / 30, k)
+            if self.arm:
+                pw, pimg, world, img, truth = self.user.sample(k / 30, self.noise, self.depth_scale, self.rng)
+                self.truth = truth["pose"]
+                self.arm_truth = truth
+                self._last = Observation(world, img, "Right", 1.0, self.t0 + k / 30, k,
+                                         pose_world=pw, pose_image=pimg, pose_vis=np.ones(33))
+            else:
+                world, img, pose = self.user.sample(k / 30)
+                self.truth = pose
+                self._last = Observation(world, img, "Right", 1.0, self.t0 + k / 30, k)
         return self._last
 
     def frame(self):
@@ -233,6 +243,8 @@ class SynthTracker:
             return None
         img = np.full((480, 640, 3), 30, np.uint8)
         try:
+            if obs.pose_image is not None:
+                draw_arm(img, obs.pose_image)
             draw_landmarks(img, obs.image)
         except ImportError:
             pass
