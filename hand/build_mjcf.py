@@ -398,6 +398,7 @@ MATERIALS = """
     <material name="egg" rgba=".93 .86 .74 1" specular=".3"/>
     <material name="cube" rgba=".15 .45 .85 1" specular=".3"/>
     <material name="tray" rgba=".35 .55 .35 1" specular=".1"/>
+    <material name="ghost" rgba=".62 .64 .67 .18" specular=".3"/>
 """
 
 # Height of the forearm axis above the table top
@@ -426,7 +427,7 @@ def scene_objects(scene, obj_pos=None):
         pos = (0.095, -0.006, pad_top + a + 0.002)
         body = (f'<geom name="egg" class="obj" type="ellipsoid" size="{f(c, a, a)}" mass="0.058" '
                 f'material="egg" friction="0.55 0.01 0.001"/>')
-    elif is_gantry_scene(scene):
+    elif is_gantry_scene(scene) or is_arm_scene(scene):
         return teleop_objects(), ""
     else:
         return "", ""
@@ -584,6 +585,10 @@ def build(scene="showcase", obj_pos=None):
     elif is_gantry_scene(scene):
         forearm_frame = f'pos="0 0 {mount_z}" gravcomp="1"'
         stand_xml = ""
+    elif is_arm_scene(scene):
+        # forearm hangs off the elbow: its origin (the wrist) is ARM_FOREARM along +X from the elbow
+        forearm_frame = f'pos="{ARM_FOREARM} 0 0" gravcomp="1"'
+        stand_xml = arm_xml_open()
     else:
         forearm_frame = f'pos="0 0 {mount_z}"'
         stand_xml = (f'<geom type="cylinder" fromto="{STAND_X} 0 0 {STAND_X} 0 {mount_z - FOREARM_B0:.3f}" size="0.012" material="alu" {VIS}/>'
@@ -597,6 +602,12 @@ def build(scene="showcase", obj_pos=None):
         gantry_acts = "\n".join(
             f'    <position name="gantry_{a}" joint="gantry_{a}" kp="5000" kv="250" ctrlrange="{f(*GANTRY_RANGE[a])}" forcerange="-80 80"/>'
             for a in "xyz")
+    arm_close, arm_acts = "", ""
+    if is_arm_scene(scene):
+        arm_close = arm_xml_close()
+        arm_acts = "\n".join(
+            f'    <position name="arm_{n}" joint="{n}" kp="{ARM_SERVO[n][0]}" kv="{ARM_SERVO[n][1]}" '
+            f'ctrlrange="{f(*ARM_RANGE[n])}" forcerange="{f(-ARM_SERVO[n][2], ARM_SERVO[n][2])}"/>' for n in ARM_JOINTS)
     xml = f"""<mujoco model="seventh_axis_hand_{scene}">
   <compiler angle="radian" autolimits="true"/>
   <option timestep="{P.PHYSICS_DT}" integrator="implicitfast" cone="elliptic" impratio="10" noslip_iterations="0">
@@ -647,7 +658,7 @@ def build(scene="showcase", obj_pos=None):
 {b.thumb()}
         </body>
       </body>
-    </body>
+    </body>{arm_close}
 {objects_xml}
   </worldbody>
   <contact>
@@ -661,6 +672,7 @@ def build(scene="showcase", obj_pos=None):
     {chr(10).join("    " + a for a in acts)}
     {obj_act}
 {gantry_acts}
+{arm_acts}
     <position name="roll" joint="forearm_roll" kp="60" kv="6" ctrlrange="{f(-0.2, math.pi + 0.2)}"/>
   </actuator>
   <sensor>
@@ -674,7 +686,7 @@ def build(scene="showcase", obj_pos=None):
 def write_all():
     os.makedirs(OUT_DIR, exist_ok=True)
     paths = []
-    for scene in ("showcase", "showcase_upright", "ball", "can", "egg", "teleop"):
+    for scene in ("showcase", "showcase_upright", "ball", "can", "egg", "teleop", "teleop_arm"):
         p = os.path.join(OUT_DIR, f"hand_{scene}.xml")
         with open(p, "w") as fh:
             fh.write(build(scene))
