@@ -3,7 +3,8 @@ Generates the MuJoCo model (MJCF) of the Seventh Axis Hand from params.py.
 
     python -m hand.build_mjcf            # writes hand/out/hand_<scene>.xml for every scene
 
-Scenes: showcase (hand only), ball, can, egg, teleop (hand on an XYZ gantry over a table of objects).
+Scenes: showcase (hand only), ball, can, egg, teleop (hand on an XYZ gantry over a table of objects),
+teleop_arm (the same table, the hand on an anthropomorphic arm: 3-axis shoulder + elbow).
 
 Physics geoms (collide, carry mass) and visual-only geoms (pulleys, motors, PCBs, cables)
 are kept separate. Visual geoms have contype=conaffinity=0 and mass 0. The forearm is
@@ -442,6 +443,70 @@ def scene_objects(scene, obj_pos=None):
 # Gantry that carries the forearm in the teleop scene (stands in for a robot arm):
 # travel relative to the home pose (hand palm-down, 0.20 m above the table).
 GANTRY_RANGE = {"x": (-0.12, 0.25), "y": (-0.25, 0.25), "z": (-0.19, 0.10)}
+
+
+# Anthropomorphic arm that carries the forearm in the teleop_arm scene. The webcam teleop copies the
+# operator's own shoulder and elbow angles onto it one for one.
+#   shoulder_flex  about -Y: + swings the arm forward
+#   shoulder_abd   about -X (after flex): + swings it out to the robot's right (abduction of a right arm)
+#   shoulder_rot   about the upper-arm axis: + is internal rotation (forearm toward the body)
+#   elbow          about -Y: 0 = straight, + flexes; the forearm points along +X at 90 deg
+# All zero except the elbow at 90 deg: upper arm hanging down, forearm horizontal, palm down.
+ARM_SHOULDER = (-0.300, 0.0, 0.520)           # shoulder centre in the world (table top is z = 0)
+ARM_UPPER = 0.320                             # shoulder -> elbow
+ARM_FOREARM = 0.385                           # elbow -> wrist (the forearm body's origin)
+ARM_POST = (-0.400, 0.230)                    # pedestal where the torso would be (left of a right shoulder)
+ARM_JOINTS = ("shoulder_flex", "shoulder_abd", "shoulder_rot", "elbow")
+ARM_AXES = {"shoulder_flex": (0, -1, 0), "shoulder_abd": (-1, 0, 0), "shoulder_rot": (0, 0, 1), "elbow": (0, -1, 0)}
+ARM_RANGE = {"shoulder_flex": (math.radians(-30), math.radians(170)),
+             "shoulder_abd": (math.radians(-40), math.radians(85)),
+             "shoulder_rot": (math.radians(-90), math.radians(100)),
+             "elbow": (0.0, math.radians(150))}
+ARM_HOME = {"shoulder_flex": 0.0, "shoulder_abd": 0.0, "shoulder_rot": 0.0, "elbow": math.pi / 2}
+# position servos (N m / rad, N m s / rad, N m): an idealised arm, not co-simulated like the hand
+ARM_SERVO = {"shoulder_flex": (1200, 50, 80), "shoulder_abd": (1200, 50, 80),
+             "shoulder_rot": (800, 30, 50), "elbow": (900, 30, 60)}
+
+
+def is_arm_scene(scene):
+    return scene == "teleop_arm"
+
+
+def arm_xml_open():
+    """Pedestal, shoulder, upper arm and elbow; the forearm body goes inside (close with arm_xml_close)."""
+    sx, sy, sz = ARM_SHOULDER
+    px, py = ARM_POST
+    L1 = ARM_UPPER
+    j = {}
+    for n in ARM_JOINTS:
+        lo, hi = ARM_RANGE[n]
+        j[n] = f'<joint name="{n}" axis="{f(*ARM_AXES[n])}" range="{f(lo, hi)}" damping="3" armature="0.05" limited="true"/>'
+    return f"""
+    <!-- pedestal drawn translucent: the teleop view looks over the robot's shoulder, through it -->
+    <geom type="cylinder" fromto="{f(px, py, 0, px, py, 0.012)}" size="0.075" material="ghost" {VIS}/>
+    <geom type="cylinder" fromto="{f(px, py, 0, px, py, sz + 0.03)}" size="0.034" material="ghost" {VIS}/>
+    <geom type="sphere" pos="{f(px, py, sz + 0.03)}" size="0.040" material="ghost" {VIS}/>
+    <geom type="cylinder" fromto="{f(px, py, sz + 0.03, sx, sy + 0.05, sz)}" size="0.030" material="ghost" {VIS}/>
+    <body name="upper_arm" pos="{f(sx, sy, sz)}" gravcomp="1">
+      {j["shoulder_flex"]}
+      {j["shoulder_abd"]}
+      {j["shoulder_rot"]}
+      <inertial pos="0 0 {-0.45 * L1:.4f}" mass="1.6" diaginertia="0.016 0.016 0.002"/>
+      <geom type="sphere" size="0.058" material="graphite" {VIS}/>
+      <geom type="capsule" fromto="0 0 -0.03 0 0 {-(L1 - 0.05):.4f}" size="0.038" material="white" {VIS}/>
+      <geom type="cylinder" fromto="0 0 {-(L1 - 0.09):.4f} 0 0 {-(L1 - 0.06):.4f}" size="0.040" material="graphite" {VIS}/>
+      <body name="elbow" pos="0 0 {-L1:.4f}" quat="0.7071068 0 0.7071068 0" gravcomp="1">
+        {j["elbow"]}
+        <inertial pos="0 0 0" mass="0.25" diaginertia="0.0004 0.0004 0.0004"/>
+        <geom type="cylinder" fromto="0 -0.056 0 0 0.056 0" size="0.044" material="graphite" {VIS}/>
+        <geom type="cylinder" fromto="0 -0.059 0 0 0.059 0" size="0.020" material="chrome" {VIS}/>
+"""
+
+
+def arm_xml_close():
+    return """
+      </body>
+    </body>"""
 
 
 def is_gantry_scene(scene):
