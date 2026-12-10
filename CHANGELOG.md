@@ -1,5 +1,35 @@
 # Changelog
 
+## 2026-12-10: whole-arm teleoperation
+
+### New: `teleop_arm` scene, now the default for `run.py teleop`
+* The hand rides on an anthropomorphic arm: 3-axis shoulder (flex, abduction, humeral rotation)
+  and an elbow, ahead of the hand's own forearm roll and 2-axis wrist. Position servos,
+  gravity-compensated and torque-limited (an idealised arm; the hand is still fully co-simulated).
+  Home: upper arm down, elbow 90°, forearm level, wrist 0.20 m above the table (same as the gantry).
+* MediaPipe Pose runs next to the hand landmarker (`--pose-model lite|full|heavy`). The capture
+  goes up to 1280×720 so the hand keeps enough pixels with your whole upper body in frame.
+* `teleop/arm.py` copies your arm joint for joint, in a torso frame from your shoulder line:
+  analytic inverse of the robot's own chain (checked against MuJoCo to 1e-9), with the angles that
+  become undefined at singularities (elbow straight, arm straight out sideways) held continuous.
+  Forearm roll and wrist come from the palm relative to the robot's forearm *at the joint angles it
+  will actually use*, so whatever the shoulder can't match, the roll absorbs. Before, wrist and
+  roll were relative to a calibration pose, which would double-count arm motion.
+* Either arm drives: the arm nearest the tracked hand is chosen (instantly on first sight, then with
+  5-frame hysteresis); a left arm drives the robot mirrored. Elbow or wrist out of frame: the arm
+  holds while the fingers carry on.
+* Depth assist: a bone's depth is re-derived from its learned length (97th percentile of its
+  on-screen length; forearm ≥ 0.86 × upper arm) and its on-screen length, wherever the model
+  clearly sees it out of plane. On the synthetic operator with depth flattened to 60 %:
+  humeral-rotation p95 error 20° → 4°, elbow 14° → 6°. With exact depth it costs < 2° p95.
+* Arm references: critically damped 2.5 Hz filter, 3 rad/s joint-speed limit.
+* `ScriptedArmUser` (synthetic operator with human limb lengths): reaches over the ball, grasps,
+  lifts, carries to the tray, lets go. Through the full co-simulation, with either arm, the ball
+  lifts ~128 mm and lands in the tray, nothing else on the table moves, and the robot arm tracks
+  within 1° median. `--save-motion` / `run.py replay` record and replay the arm too.
+* The pedestal is drawn translucent; the viewer looks over the robot's right shoulder so your
+  left/right/forward match its own.
+
 ## 2026-12-06 (overnight session)
 
 Every change below was measured with `run.py bench` (history in `output/bench.json`) and, for
