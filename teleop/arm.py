@@ -231,3 +231,86 @@ class ArmRetargeter:
         return out
 
     # ------------------------------------------------------------------ main
+    def __call__(self, pose_world, pose_vis=None, hand_world=None, hand_img=None, pose_img=None,
+                 t=0.0, mirrored=True):
+        Pw = np.asarray(pose_world, float).copy()
+        if mirrored:
+            Pw[:, 0] *= -1
+        Pr = Pw @ M_CAM.T
+        vis = np.ones(len(Pw)) if pose_vis is None else np.asarray(pose_vis, float)
+
+        # which chain is the operator's left (larger Y after un-mirroring)
+        chains = (CHAIN_A, CHAIN_B) if Pr[CHAIN_A[0], 1] >= Pr[CHAIN_B[0], 1] else (CHAIN_B, CHAIN_A)
+        self._choose_side(Pr, chains, hand_img, pose_img)
+        ch = chains[1] if self.side > 0 else chains[0]
+
+        # torso yaw from the shoulder line (filtered hard: the torso turns slowly)
+        lat = Pr[chains[0][0]] - Pr[chains[1][0]]
+        yaw = math.atan2(-lat[0], lat[1]) if self.follow_torso else 0.0
+        yaw = float(np.clip(yaw, -math.radians(60), math.radians(60)))
+        if self.smooth:
+            yaw = float(self.f_yaw(np.array([yaw]), t)[0])
+        self.yaw = yaw
+        Ry = rot((0, 0, 1), yaw)
+
+        arm_ok = min(vis[ch[0]], vis[ch[1]], vis[ch[2]]) >= self.min_vis
+        S, E, W = Pr[ch[0]], Pr[ch[1]], Pr[ch[2]]
+        upper = self._depth_fix(S, E, "upper")
+        fore = self._depth_fix(E, W, "fore")
+        refl = np.diag([1.0, float(self.side), 1.0])           # left arm: reflect Y
+        to_t = refl @ Ry.T
+        u = unit(to_t @ upper)
+        f = unit(to_t @ fore)
+
+        # palm frame: hand landmarker (accurate), dorsal side checked against Pose's coarse hand
+        Rpalm = None
+        if hand_world is not None:
+            H = np.asarray(hand_world, float).copy()
+            if mirrored:
+                H[:, 0] *= -1
+            Hr = H @ M_CAM.T
+            Hr[:, 0] *= self.hand_depth_sign
+            x = unit(to_t @ (Hr[9] - Hr[0]))
+            lat_h = to_t @ (Hr[5] - Hr[17])
+            z = unit(np.cross(x, lat_h))
+            # coarse dorsal normal from Pose (wrist, pinky, index)
+            xp = to_t @ ((Pr[ch[3]] + Pr[ch[4]]) / 2 - Pr[ch[2]])
+            dp = np.cross(xp, to_t @ (Pr[ch[4]] - Pr[ch[3]]))
+            if np.linalg.norm(dp) > 1e-9:
+                self._hand_sign_ev += 0.1 * (float(np.sign(np.dot(z, dp))) - self._hand_sign_ev)
+                if self._hand_sign_ev < -0.6:          # consistently disagree: hand depth is mirrored
+                    self.hand_depth_sign *= -1
+                    self._hand_sign_ev = 0.0
+            Rpalm = np.column_stack([x, np.cross(z, x), z])
+
+        prev = self.prev_q
+        if arm_ok:
+            q, wr = self.model.inverse(u, f, Rpalm, prev=prev)
+        else:                                          # elbow/wrist not visible: hold the arm
+            q = prev.copy()
+            wr = None
+            if Rpalm is not None:
+                _, F, _ = self.model.fk(q)
+                wr = self.model.solve_wrist(F, Rpalm)
+        if self.smooth:
+            q = self.f_q(q, t)
+        self.prev_q = q.copy()
+
+        wrist_ok = wr is not None
+        if wrist_ok:
+            roll, dev, flex = wr
+            if self._calibrate:
+                self.wrist_zero = np.array([dev, flex])
+                self._calibrate = False
+            dev, flex = dev - self.wrist_zero[0], flex - self.wrist_zero[1]
+            w = np.array([roll, dev, flex])
+            if self.smooth:
+                w = self.f_wrist(w, t)
+            self.prev_wrist = tuple(float(v) for v in w)
+        roll, dev, flex = self.prev_wrist
+        roll = float(np.clip(roll, *ROLL_RANGE))
+        dev = float(np.clip(dev, *P.WRIST_DEV_RANGE))
+        flex = float(np.clip(flex, *P.WRIST_FLEX_RANGE))
+        return ArmTarget(q=q, roll=roll, wrist_dev=dev, wrist_flex=flex, side=self.side, arm_ok=bool(arm_ok),
+                         wrist_ok=wrist_ok,
+                         debug={"u": u, "f": f, "yaw": yaw, "bone": dict(self.bone), "hand_sign": self.hand_depth_sign})
