@@ -139,3 +139,28 @@ class ScriptedUser:
         center = np.array([-off[1], -off[2], 0.5 - off[0]])
         world, img = landmarks(pose, self.kin, R=R, mirror=self.mirror, center=center)
         return world, img, pose
+
+
+# ---------------------------------------------------------------------------- whole-arm user
+HUMAN_UPPER, HUMAN_FORE = 0.290, 0.255           # adult shoulder->elbow, elbow->wrist (m)
+SHOULDER_HALF, SHOULDER_Z = 0.190, 0.450         # above the hip midpoint (Pose's world origin)
+CAMERA_X = 0.95                                  # laptop camera this far in front of the shoulders
+
+
+def arm_ik(model, wrist, Rpalm, q0=None):
+    """Robot arm + wrist angles (q[4], roll, dev, flex) that put the wrist at `wrist` with the palm
+    frame Rpalm; the redundancy is settled by staying near q0."""
+    from scipy.optimize import least_squares
+    from teleop import arm as A
+    from hand import params as HP
+    q0 = np.array([A.B.ARM_HOME[n] for n in A.JOINTS] + [0.0, 0.0, 0.0]) if q0 is None else np.asarray(q0, float)
+    lo = np.concatenate([A.LO, [A.ROLL_RANGE[0], HP.WRIST_DEV_RANGE[0], HP.WRIST_FLEX_RANGE[0]]])
+    hi = np.concatenate([A.HI, [A.ROLL_RANGE[1], HP.WRIST_DEV_RANGE[1], HP.WRIST_FLEX_RANGE[1]]])
+
+    def res(x):
+        R, w = model.palm_frame(x[:4], x[4], x[5], x[6])
+        return np.concatenate([20 * (w - wrist), (R - Rpalm).ravel(), 0.02 * (x - q0)])
+    sol = least_squares(res, np.clip(q0, lo + 1e-6, hi - 1e-6), bounds=(lo, hi))
+    return sol.x
+
+
