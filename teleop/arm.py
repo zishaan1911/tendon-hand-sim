@@ -107,3 +107,37 @@ class ArmModel:
         rot_ = math.atan2(fl[1], fl[0])
         return rot_, elbow
 
+    @staticmethod
+    def solve_wrist(F, Rpalm):
+        """Palm frame relative to the forearm frame -> (roll, dev, flex), robot joint order
+        roll (x) -> deviation (z) -> flexion (y). Roll is unwrapped onto the robot's range."""
+        Rr = F.T @ Rpalm
+        dev = math.asin(min(max(-Rr[0, 1], -1.0), 1.0))
+        flex = math.atan2(Rr[0, 2], Rr[0, 0])
+        roll = math.atan2(Rr[2, 1], Rr[1, 1])
+        if roll < -math.pi / 2:                    # palm-up is +pi, not -pi: keep the range continuous
+            roll += 2 * math.pi
+        return roll, dev, flex
+
+    def inverse(self, u, f, Rpalm=None, prev=None):
+        """Directions (unit) in the robot frame -> joint angles. prev (4,) keeps the angles
+        that become undefined at the singularities (arm straight out sideways, elbow straight)
+        continuous."""
+        flex, abd = self.solve_shoulder(u)
+        if prev is not None:
+            w = smoothstep(0.10, 0.35, math.cos(abd))          # flex undefined when the arm is along Y
+            flex = prev[0] + w * wrap(flex - prev[0])
+        abd_c = float(np.clip(abd, LO[1], HI[1]))
+        flex_c = float(np.clip(flex, LO[0], HI[0]))
+        rot_, elbow = self.solve_elbow(flex_c, abd_c, f)
+        if prev is not None:
+            w = smoothstep(0.15, 0.45, math.sin(elbow))       # humeral rotation undefined when straight
+            rot_ = prev[2] + w * wrap(rot_ - prev[2])
+        q = np.clip(np.array([flex_c, abd_c, rot_, elbow]), LO, HI)
+        wrist = None
+        if Rpalm is not None:
+            _, F, _ = self.fk(q)
+            wrist = self.solve_wrist(F, Rpalm)
+        return q, wrist
+
+
