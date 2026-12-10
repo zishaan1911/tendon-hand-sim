@@ -67,3 +67,43 @@ def wrap(a):
 R_ELBOW_MOUNT = rot((0, 1, 0), math.pi / 2)        # the elbow body's quat in the MJCF
 
 
+class ArmModel:
+    """Analytic forward/inverse kinematics of the robot arm; mirrors hand/build_mjcf.py exactly."""
+
+    def __init__(self, shoulder=B.ARM_SHOULDER, upper=B.ARM_UPPER, forearm=B.ARM_FOREARM):
+        self.S = np.asarray(shoulder, float)
+        self.L1, self.L2 = upper, forearm
+
+    @staticmethod
+    def upper_frame(q):
+        return rot(AX["shoulder_flex"], q[0]) @ rot(AX["shoulder_abd"], q[1]) @ rot(AX["shoulder_rot"], q[2])
+
+    def fk(self, q):
+        """q = (flex, abd, rot, elbow). Returns elbow point, forearm frame F (columns: forearm axis
+        toward the hand, then the forearm's Y and Z before roll) and wrist point (forearm origin)."""
+        Ru = self.upper_frame(q)
+        elbow = self.S + Ru @ np.array([0.0, 0.0, -self.L1])
+        F = Ru @ R_ELBOW_MOUNT @ rot(AX["elbow"], q[3])
+        wrist = elbow + F @ np.array([self.L2, 0.0, 0.0])
+        return elbow, F, wrist
+
+    def palm_frame(self, q, roll, dev, flex):
+        _, F, wrist = self.fk(q)
+        return F @ rot((1, 0, 0), roll) @ rot((0, 0, 1), dev) @ rot((0, 1, 0), flex), wrist
+
+    @staticmethod
+    def solve_shoulder(u):
+        """Upper-arm unit direction -> (flex, abd). Inverse of upper_frame(q) @ (0, 0, -1)."""
+        abd = math.asin(min(max(-u[1], -1.0), 1.0))
+        flex = math.atan2(u[0], -u[2])
+        return flex, abd
+
+    @staticmethod
+    def solve_elbow(flex, abd, f):
+        """Forearm unit direction (world) -> (humeral rotation, elbow flexion)."""
+        R12 = rot(AX["shoulder_flex"], flex) @ rot(AX["shoulder_abd"], abd)
+        fl = R12.T @ f
+        elbow = math.acos(min(max(-fl[2], -1.0), 1.0))
+        rot_ = math.atan2(fl[1], fl[0])
+        return rot_, elbow
+
