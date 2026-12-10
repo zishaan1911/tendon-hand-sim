@@ -164,3 +164,125 @@ def arm_ik(model, wrist, Rpalm, q0=None):
     return sol.x
 
 
+class ScriptedArmUser:
+    """A pretend person using their whole arm: waves the wrist, turns the forearm, then reaches
+    over the ball on the table, grasps it, lifts it, carries it to the tray and lets go.
+    Keyframes are robot joint angles (solved by IK for the table targets); the landmarks are
+    what a person with human limb lengths making those joint angles would show the camera."""
+
+    def __init__(self, kin, mirror=True, side=1):
+        import json
+        import os
+        from teleop import arm as A
+        from teleop.kinematics import pinch_poses
+        self.kin, self.mirror, self.side = kin, mirror, side
+        self.A = A
+        self.robot = A.ArmModel()
+        self.human = A.ArmModel(shoulder=(0.0, -SHOULDER_HALF, SHOULDER_Z), upper=HUMAN_UPPER, forearm=HUMAN_FORE)
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        g = json.load(open(os.path.join(here, "sim", "grasps.json")))["ball"]
+        from sim.grasp_planner import squeeze, opened
+        contact = g["pose"]
+        pre, close = opened(contact), squeeze(contact)
+        self.pinch = pinch_poses()
+        relaxed = {**_curl(12, 18), "thumb_rot": 15 * D, "thumb_mcp": 10 * D, "thumb_ip": 10 * D}
+        fist = {**_curl(85, 100, dip=70), "thumb_rot": 55 * D, "thumb_flex": 35 * D, "thumb_mcp": 45 * D, "thumb_ip": 55 * D}
+        level = np.eye(3)                                  # palm down, fingers forward
+        # the gantry pick's wrist position for the ball (forearm origin), now reached by the arm
+        gw = np.array(g["gantry"]) + np.array([0.0, 0.0, B_HAND_HEIGHT()])
+        tray = np.array([-0.020, 0.000])
+        ball = np.array([0.150, 0.110])
+        tw = np.array([gw[0] + tray[0] - ball[0], gw[1] + tray[1] - ball[1], gw[2] + 0.006])
+        home = np.array([A.B.ARM_HOME[n] for n in A.JOINTS] + [0.0, 0.0, 0.0])
+        ik = lambda w, q0=home: arm_ik(self.robot, np.asarray(w, float), level, q0)
+        above = ik(gw + [0, 0, 0.07])
+        at = ik(gw, above)
+        lift = ik(gw + [0, 0, 0.12], at)
+        carry = ik(tw + [0, 0, 0.12], lift)
+        down = ik(tw, carry)
+        up = ik(tw + [0, 0, 0.08], down)
+        wflex = home + [0, 0, 0, 0, 0, 0, 30 * D]
+        wroll = home + [0, 0, 0, 0, 70 * D, 0, 0]
+        self.keys = [
+            (1.5, relaxed, home), (1.0, relaxed, wflex), (1.0, relaxed, wroll), (1.0, fist, home),
+            (1.0, relaxed, home),
+            (1.6, pre, above), (1.2, pre, at), (1.0, close, at), (0.5, close, at), (1.3, close, lift),
+            (1.6, close, carry), (1.2, close, down), (0.7, pre, down), (0.8, pre, up), (1.5, relaxed, home),
+        ]
+        self.T = sum(k[0] for k in self.keys)
+        self.grasp_t = sum(k[0] for k in self.keys[:8])
+        # hand-centroid offset in the palm frame (for the hand's image position)
+        W0, _ = landmarks({}, kin, R=np.eye(3), mirror=False, center=(0, 0, 0))
+        self._mean_local = -W0[0]
+
+    def state(self, t):
+        t = t % self.T
+        acc = 0.0
+        for i, k in enumerate(self.keys):
+            if t < acc + k[0] or i == len(self.keys) - 1:
+                s = min((t - acc) / k[0], 1.0)
+                break
+            acc += k[0]
+        s = s * s * (3 - 2 * s)
+        _, p1, a1 = self.keys[i]
+        _, p0, a0 = self.keys[i - 1] if i > 0 else self.keys[-1]
+        names = set(p0) | set(p1)
+        pose = {n: (1 - s) * p0.get(n, 0.0) + s * p1.get(n, 0.0) for n in names}
+        return pose, (1 - s) * a0 + s * a1
+
+    def sample(self, t, noise=0.0, depth_scale=1.0, rng=None):
+        """-> (pose_world 33x3, pose_image 33x3, hand_world 21x3, hand_image 21x3, truth dict).
+        depth_scale < 1 imitates a model that underestimates depth along the camera axis."""
+        A = self.A
+        pose, a = self.state(t)
+        q, (roll, dev, flex) = a[:4], a[4:]
+        el, F, wr = self.human.fk(q)
+        Rp, _ = self.human.palm_frame(q, roll, dev, flex)
+        S = self.human.S
+        pts = np.zeros((33, 3))
+        pts[[23, 24]] = [(0, SHOULDER_HALF * 0.55, 0), (0, -SHOULDER_HALF * 0.55, 0)]
+        pts[0] = (0.02, 0, SHOULDER_Z + 0.22)                                   # nose
+        # chain A = the person's left (resting), chain B = right (driving); reflected below if side < 0
+        lS = np.array([0.0, SHOULDER_HALF, SHOULDER_Z])
+        pts[11], pts[13], pts[15] = lS, lS + (0.02, 0.01, -HUMAN_UPPER), lS + (0.03, 0.01, -HUMAN_UPPER - HUMAN_FORE)
+        pts[17], pts[19], pts[21] = pts[15] + (0, 0.01, -0.07), pts[15] + (0.02, -0.01, -0.08), pts[15] + (0.03, -0.02, -0.04)
+        pts[12], pts[14], pts[16] = S, el, wr
+        pts[18] = wr + Rp @ np.array([0.070, -0.032, 0.0])
+        pts[20] = wr + Rp @ np.array([0.080, 0.022, 0.0])
+        pts[22] = wr + Rp @ np.array([0.050, 0.050, -0.010])
+        Rcam_palm = A.M_CAM.T @ Rp
+        hand_center = wr + Rp @ self._mean_local
+        if self.side < 0:
+            pts[:, 1] *= -1
+            hand_center = hand_center * np.array([1, -1, 1])
+        cam_pos = np.array([CAMERA_X, 0.0, SHOULDER_Z])
+
+        to_cam = lambda p, origin: (np.atleast_2d(p) - origin) @ A.M_CAM     # rows: M_CAM.T @ (p - origin)
+        world = to_cam(pts, np.zeros(3))
+        world[:, 2] *= depth_scale
+        c = to_cam(pts, cam_pos)
+        hc = to_cam(hand_center, cam_pos)[0]
+        if self.mirror:
+            world[:, 0] *= -1
+            c[:, 0] *= -1
+            hc[0] *= -1
+        aspect, focal = 4 / 3, 1.4
+        img = np.zeros((33, 3))
+        img[:, 0] = (0.5 * aspect + focal * c[:, 0] / c[:, 2]) / aspect
+        img[:, 1] = 0.5 + focal * c[:, 1] / c[:, 2]
+        img[:, 2] = c[:, 2] - CAMERA_X
+        # the hand: palm rotation in camera coordinates; a left hand is the reflection of a right one
+        # (left hand = right hand reflected in camera x; the selfie flip reflects it once more)
+        hand_mirror = self.mirror if self.side > 0 else not self.mirror
+        hw, himg = landmarks(pose, self.kin, R=Rcam_palm, mirror=hand_mirror, center=hc)
+        hw[:, 2] *= depth_scale
+        if noise and rng is not None:
+            world = world + rng.normal(0, noise, world.shape)
+            hw = hw + rng.normal(0, noise * 0.3, hw.shape)
+        truth = {"pose": pose, "q": q, "roll": roll, "dev": dev, "flex": flex}
+        return world, img, hw, himg, truth
+
+
+def B_HAND_HEIGHT():
+    from hand.build_mjcf import HAND_HEIGHT
+    return HAND_HEIGHT
