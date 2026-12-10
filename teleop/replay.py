@@ -41,7 +41,7 @@ def replay(path, name=None, hz=20000):
             if f.get("grip", ctl.grip) != ctl.grip:
                 ctl.grip = f["grip"]
                 ctl.apply_grip()
-            ctl.set_targets(f["pose"], f.get("roll"), f.get("gantry"))
+            ctl.set_targets(f["pose"], f.get("roll"), f.get("gantry"), f.get("arm"))
             k += 1
         if sim._step_count % 2 == 0:
             ctl.tick(P.CONTROL_DT)

@@ -136,12 +136,16 @@ class TeleopController:
             self.arm_target = a.q.copy()
         if self.has_gantry and self.follow_pos and r is not None:
             self.gantry_target = np.clip(r.move, self.gantry_lo, self.gantry_hi)
-        self.motion.append({"t": round(float(self.sim.time), 4), "pose": {k: round(float(v), 5) for k, v in pose.items()},
-                            "roll": round(self.roll_target, 5), "gantry": [round(float(g), 5) for g in self.gantry_target],
-                            "grip": self.grip})
+        fr = {"t": round(float(self.sim.time), 4), "pose": {k: round(float(v), 5) for k, v in pose.items()},
+              "roll": round(self.roll_target, 5), "grip": self.grip}
+        if self.has_gantry:
+            fr["gantry"] = [round(float(g), 5) for g in self.gantry_target]
+        if self.has_arm:
+            fr["arm"] = [round(float(g), 5) for g in self.arm_target]
+        self.motion.append(fr)
         return r
 
-    def set_targets(self, pose, roll=None, gantry=None):
+    def set_targets(self, pose, roll=None, gantry=None, arm=None):
         """Drive the controller directly (replay of a saved session)."""
         self.pose = dict(pose)
         self.x_target = self.sim.joint_targets_to_x(self.pose)
@@ -149,6 +153,8 @@ class TeleopController:
             self.roll_target = roll
         if gantry is not None and self.has_gantry:
             self.gantry_target = np.clip(np.asarray(gantry, float), self.gantry_lo, self.gantry_hi)
+        if arm is not None and self.has_arm:
+            self.arm_target = np.asarray(arm, float)
 
     def save_motion(self, path, scene):
         import json
