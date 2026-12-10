@@ -21,6 +21,8 @@ os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL = os.path.join(os.path.dirname(HERE), "assets", "models", "hand_landmarker.task")
 MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task"
+POSE_MODEL = os.path.join(os.path.dirname(HERE), "assets", "models", "pose_landmarker_{v}.task")
+POSE_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_{v}/float16/latest/pose_landmarker_{v}.task"
 
 CONNECTIONS = [(0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (5, 9), (9, 10), (10, 11),
                (11, 12), (9, 13), (13, 14), (14, 15), (15, 16), (13, 17), (17, 18), (18, 19), (19, 20), (0, 17)]
@@ -48,14 +50,33 @@ def draw_landmarks(img, image_lm, color=(80, 220, 255)):
         cv2.circle(img, p, 4 if i in (4, 8, 12, 16, 20) else 3, (40, 40, 240) if i in (4, 8, 12, 16, 20) else color, -1, cv2.LINE_AA)
 
 
-def ensure_model():
-    if os.path.exists(MODEL):
-        return MODEL
+def ensure_model(path=MODEL, url=MODEL_URL, what="hand"):
+    if os.path.exists(path):
+        return path
     import urllib.request
-    os.makedirs(os.path.dirname(MODEL), exist_ok=True)
-    print(f"downloading MediaPipe hand model -> {MODEL}")
-    urllib.request.urlretrieve(MODEL_URL, MODEL)
-    return MODEL
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    import socket
+    print(f"downloading MediaPipe {what} model -> {path}")
+    tmp = path + ".part"
+    old = socket.getdefaulttimeout()
+    socket.setdefaulttimeout(20)                     # a stalled connection fails instead of hanging
+    try:
+        urllib.request.urlretrieve(url, tmp)
+    finally:
+        socket.setdefaulttimeout(old)
+    os.replace(tmp, path)
+    return path
+
+
+def ensure_pose_model(variant="full"):
+    try:
+        return ensure_model(POSE_MODEL.format(v=variant), POSE_URL.format(v=variant), f"pose ({variant})")
+    except Exception as e:
+        fallback = [v for v in ("full", "lite", "heavy") if v != variant and os.path.exists(POSE_MODEL.format(v=v))]
+        if not fallback:
+            raise
+        print(f"could not download the {variant} pose model ({e}); using {fallback[0]} instead")
+        return POSE_MODEL.format(v=fallback[0])
 
 
 class CameraTracker:
