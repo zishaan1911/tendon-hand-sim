@@ -81,6 +81,14 @@ class CoSim:
             roll_deg = 180.0 if self.obj_body >= 0 else 0.0     # objects start in the palm-up hand
         self.d.qpos[self.m.jnt_qposadr[self.m.joint("forearm_roll").id]] = np.radians(roll_deg)
         self.set_roll(roll_deg)
+        # arm scenes start in the arm's home pose (elbow at 90 deg, forearm level), not at qpos = 0
+        self.arm_qadr, self.arm_act = {}, {}
+        for n in build_mjcf.ARM_JOINTS:
+            if mujoco.mj_name2id(self.m, mujoco.mjtObj.mjOBJ_JOINT, n) >= 0:
+                self.arm_qadr[n] = self.m.jnt_qposadr[self.m.joint(n).id]
+                self.arm_act[n] = mujoco.mj_name2id(self.m, mujoco.mjtObj.mjOBJ_ACTUATOR, f"arm_{n}")
+                self.d.qpos[self.arm_qadr[n]] = build_mjcf.ARM_HOME[n]
+                self.d.ctrl[self.arm_act[n]] = build_mjcf.ARM_HOME[n]
         mujoco.mj_forward(self.m, self.d)
         self.x0 = self.d.ten_length[self.ten_id].copy()
         self.fw.home(self.x0)
