@@ -42,6 +42,7 @@ from hand import build_mjcf
 
 # viewer camera: from behind and above the robot's shoulder, so your left/right/forward match its own
 VIEW = ((0.16, 0.02, 0.02), 0.62, -28.0, -58.0)
+VIEW_ARM = ((0.05, 0.0, 0.12), 1.05, -45.0, -38.0)    # behind and right of the shoulder: arm, hand and table
 GRIP_LEVELS = [("gentle", 12.0, 15.0), ("normal", 45.0, 60.0), ("firm", 90.0, 110.0)]
 
 
@@ -235,7 +236,8 @@ def hud_lines(ctl, sim, tracker, rt_factor, extra=""):
     return lines
 
 
-def run_live(scene="teleop", source="camera", camera=0, hz=10000, record=None, save_motion=None, seconds=None):
+def run_live(scene="teleop_arm", source="camera", camera=0, hz=10000, record=None, save_motion=None, seconds=None,
+             pose_model="full"):
     import cv2
     import mujoco
     import mujoco.viewer
@@ -243,13 +245,17 @@ def run_live(scene="teleop", source="camera", camera=0, hz=10000, record=None, s
     sim = make_sim(scene, hz)
     kin = HandKinematics()
     rt = Retargeter(kin=kin)
-    ctl = TeleopController(sim, rt)
+    arm = build_mjcf.is_arm_scene(scene)
+    arm_rt = ArmRetargeter() if arm else None
+    ctl = TeleopController(sim, rt, arm_rt=arm_rt)
+    view = VIEW_ARM if arm else VIEW
     if source == "synth":
         from teleop.tracker import SynthTracker
-        tracker = SynthTracker(kin)
+        tracker = SynthTracker(kin, arm=arm)
     else:
         from teleop.tracker import CameraTracker
-        tracker = CameraTracker(camera)
+        # the whole upper body has to fit in the frame, so the hand is smaller: use more pixels
+        tracker = CameraTracker(camera, *((1280, 720) if arm else (640, 480)), pose=arm, pose_model=pose_model)
 
     state = {"key": None}
 
@@ -262,15 +268,15 @@ def run_live(scene="teleop", source="camera", camera=0, hz=10000, record=None, s
         writer = imageio.get_writer(record, fps=30, quality=7, macro_block_size=8)
         renderer = mujoco.Renderer(sim.m, 480, 640)
         rcam = mujoco.MjvCamera()
-        rcam.lookat[:] = VIEW[0]; rcam.distance, rcam.azimuth, rcam.elevation = VIEW[1:]
+        rcam.lookat[:] = view[0]; rcam.distance, rcam.azimuth, rcam.elevation = view[1:]
         next_rec = 0.0
 
     print(__doc__.split("Keys")[0].strip().split("\n\n", 1)[1])
     last_seq = -1
     msg, msg_t = "", 0.0
     with mujoco.viewer.launch_passive(sim.m, sim.d, key_callback=key_cb) as v:
-        v.cam.lookat[:] = VIEW[0]
-        v.cam.distance, v.cam.azimuth, v.cam.elevation = VIEW[1:]
+        v.cam.lookat[:] = view[0]
+        v.cam.distance, v.cam.azimuth, v.cam.elevation = view[1:]
         wall0, sim0 = time.perf_counter(), sim.time
         rt_factor = 1.0
         t_start = time.perf_counter()
@@ -314,7 +320,8 @@ def run_live(scene="teleop", source="camera", camera=0, hz=10000, record=None, s
                     cv2.putText(frame, line, (10, 22 + 20 * k), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 3, cv2.LINE_AA)
                     cv2.putText(frame, line, (10, 22 + 20 * k), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
                 if obs is None or time.perf_counter() - obs.t > 0.5:
-                    cv2.putText(frame, "show your hand to the camera", (10, frame.shape[0] - 16),
+                    cv2.putText(frame, "show your arm and hand to the camera" if arm else "show your hand to the camera",
+                                (10, frame.shape[0] - 16),
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.7, (40, 40, 255), 2, cv2.LINE_AA)
                 cv2.imshow("Seventh Axis Hand - camera (C calibrate, Q quit)", frame)
             k = cv2.waitKey(1) & 0xFF
@@ -324,7 +331,10 @@ def run_live(scene="teleop", source="camera", camera=0, hz=10000, record=None, s
             if key == "q":
                 break
             elif key == "c":
-                rt.calibrate(); msg, msg_t = "calibrated", time.perf_counter()
+                rt.calibrate()
+                if arm_rt is not None:
+                    arm_rt.calibrate()
+                msg, msg_t = "calibrated", time.perf_counter()
             elif key == "w":
                 ctl.follow_wrist = not ctl.follow_wrist
                 if not ctl.follow_wrist:
@@ -335,6 +345,7 @@ def run_live(scene="teleop", source="camera", camera=0, hz=10000, record=None, s
                 ctl.follow_pos = not ctl.follow_pos
                 if not ctl.follow_pos:
                     ctl.gantry_target = np.zeros(3)
+                    ctl.arm_target = ctl.arm_home.copy()
             elif key == "f":
                 ctl.frozen = not ctl.frozen
             elif key == "m":
@@ -352,7 +363,7 @@ def run_live(scene="teleop", source="camera", camera=0, hz=10000, record=None, s
                     fresh.m, fresh.d = v.m, v.d
                     sim = fresh
                     sim.log_every = 10
-                    ctl = TeleopController(sim, rt)
+                    ctl = TeleopController(sim, rt, arm_rt=arm_rt)
                     rt.calibrate()
                 wall0, sim0 = time.perf_counter(), sim.time
     tracker.close()
@@ -364,16 +375,22 @@ def run_live(scene="teleop", source="camera", camera=0, hz=10000, record=None, s
     cv2.destroyAllWindows()
 
 
-def run_headless(scene="teleop", seconds=20.0, video=None, hz=20000, verbose=True, save_motion=None):
+def run_headless(scene="teleop_arm", seconds=20.0, video=None, hz=20000, verbose=True, save_motion=None,
+                 side=1, noise=0.0, depth_scale=1.0):
     """Offline run with the scripted synthetic user: deterministic, for tests and videos.
-    Returns a dict of metrics."""
+    Returns a dict of metrics. Arm scene: side=-1 drives with a left arm; noise (m) and
+    depth_scale (< 1: the pose model underestimates depth) stress the arm retargeting."""
     import mujoco
     from teleop.tracker import SynthTracker
     sim = make_sim(scene, hz)
     kin = HandKinematics()
     rt = Retargeter(kin=kin)
-    ctl = TeleopController(sim, rt)
-    tracker = SynthTracker(kin, clock=lambda: sim.time)
+    arm = build_mjcf.is_arm_scene(scene)
+    ctl = TeleopController(sim, rt, arm_rt=ArmRetargeter() if arm else None)
+    view = VIEW_ARM if arm else VIEW
+    tracker = SynthTracker(kin, clock=lambda: sim.time, arm=arm, side=side, noise=noise, depth_scale=depth_scale)
+    arm_qadr = [sim.arm_qadr[n] for n in ARM_JOINTS] if arm else []
+    arm_errs = []
     writer = renderer = None
     if video:
         import imageio
@@ -381,7 +398,7 @@ def run_headless(scene="teleop", seconds=20.0, video=None, hz=20000, verbose=Tru
         writer = imageio.get_writer(video, fps=30, quality=7, macro_block_size=8)
         renderer = mujoco.Renderer(sim.m, 480, 640)
         cam = mujoco.MjvCamera()
-        cam.lookat[:] = VIEW[0]; cam.distance, cam.azimuth, cam.elevation = VIEW[1:]
+        cam.lookat[:] = view[0]; cam.distance, cam.azimuth, cam.elevation = view[1:]
     next_rec = 0.0
     last_seq = -1
     errs = []
@@ -397,6 +414,8 @@ def run_headless(scene="teleop", seconds=20.0, video=None, hz=20000, verbose=Tru
             truth = tracker.truth
             q = {n: sim.d.qpos[sim.m.jnt_qposadr[sim.m.joint(n).id]] for n in ("index_mcp", "middle_mcp", "ring_mcp", "little_mcp")}
             errs.append(np.mean([abs(q[n] - truth.get(n, 0.0)) for n in q]))
+            if arm:
+                arm_errs.append(np.abs(sim.d.qpos[arm_qadr] - tracker.arm_truth["q"]))
         if sim._step_count % 2 == 0:
             ctl.tick(P.CONTROL_DT)
         sim.step()
@@ -420,6 +439,11 @@ def run_headless(scene="teleop", seconds=20.0, video=None, hz=20000, verbose=Tru
     out = {"realtime_factor": seconds / wall, "mean_mcp_err_deg": float(np.degrees(np.median(errs[30:]))) if len(errs) > 30 else None,
            "max_lift_mm": {k: round(v * 1000, 1) for k, v in max_h.items()},
            "bus_min_V": float(sim.tel.arrays()["v_bus"].min()), "T_w_max": float(sim.motors.T_w.max())}
+    ids = getattr(sim, "_obj_ids", {})
+    out["final_pos_mm"] = {k: [round(float(v) * 1000, 1) for v in sim.d.xpos[b]] for k, b in ids.items()}
+    if arm and len(arm_errs) > 30:
+        # robot arm joints vs the synthetic user's (includes the arm's ~0.25 s reference lag)
+        out["arm_err_deg_median"] = [round(float(v), 1) for v in np.degrees(np.median(arm_errs[30:], 0))]
     if verbose:
         print(out)
     return out
