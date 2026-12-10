@@ -1,0 +1,69 @@
+"""
+Whole-arm retargeting: the operator's shoulder, elbow, forearm and wrist -> the robot arm.
+
+Input: MediaPipe Pose world landmarks (33 x 3, metres) for the shoulders, elbows, wrists and the
+coarse hand points, plus the hand landmarker's 21 world landmarks for an accurate palm frame.
+Output: the robot's four arm joints, forearm roll and wrist flexion/deviation. Fingers still come
+from teleop/retarget.py.
+
+Mapping: joint for joint. Directions are measured in a torso frame (X forward toward the camera,
+Y the operator's left, Z up), so the robot's shoulder does what yours does relative to your body:
+  upper arm direction        -> shoulder_flex, shoulder_abd   (analytic inverse of the chain)
+  forearm in the upper arm   -> shoulder_rot, elbow
+  palm in the forearm frame  -> forearm_roll, wrist_dev, wrist_flex
+The wrist is measured relative to the robot's own forearm frame at the joint angles it will
+actually use (after limits and singularity handling), so whatever the shoulder can't match, the
+roll absorbs, and the palm ends up pointing where yours does.
+
+Left arms drive the robot (a right arm) as its mirror image: every point is reflected through
+the torso's sagittal plane first.
+
+Depth: monocular depth is MediaPipe's weakest axis, and the most common teleop posture (forearm
+pointing at the screen) is the one where it matters most. Each bone's camera-plane length is
+measured directly; the bone's true length is learned as the longest camera-plane length seen
+(a bone parallel to the screen shows its full length), so the depth component is
+sqrt(L^2 - planar^2), with its sign from the model. That is blended with the model's own depth.
+"""
+from collections import deque
+from dataclasses import dataclass, field
+import math
+
+import numpy as np
+
+from hand import build_mjcf as B
+from hand import params as P
+from teleop.retarget import OneEuro, smoothstep, unit
+
+# MediaPipe Pose landmark indices: (shoulder, elbow, wrist, pinky, index, thumb) per side.
+# Which chain is the operator's left is decided from geometry, not the labels (mirrored frames).
+CHAIN_A = (11, 13, 15, 17, 19, 21)
+CHAIN_B = (12, 14, 16, 18, 20, 22)
+ARM_LINKS = [(11, 12), (11, 13), (13, 15), (12, 14), (14, 16), (15, 17), (15, 19), (17, 19), (16, 18), (16, 20), (18, 20),
+             (11, 23), (12, 24), (23, 24)]
+
+# camera frame (x right, y down, z away from the camera; un-mirrored) -> robot-aligned frame
+# (X forward toward the camera, Y the operator's left, Z up)
+M_CAM = np.array([[0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]])
+
+JOINTS = B.ARM_JOINTS
+AX = {n: np.array(B.ARM_AXES[n], float) for n in JOINTS}
+LO = np.array([B.ARM_RANGE[n][0] for n in JOINTS])
+HI = np.array([B.ARM_RANGE[n][1] for n in JOINTS])
+ROLL_RANGE = (-0.2, math.pi + 0.2)
+FORE_RATIO = 0.86                  # adult forearm (elbow->wrist) / upper arm (shoulder->elbow)
+
+
+def rot(axis, ang):
+    axis = np.asarray(axis, float)
+    axis = axis / np.linalg.norm(axis)
+    K = np.array([[0, -axis[2], axis[1]], [axis[2], 0, -axis[0]], [-axis[1], axis[0], 0]])
+    return np.eye(3) + math.sin(ang) * K + (1 - math.cos(ang)) * K @ K
+
+
+def wrap(a):
+    return (a + math.pi) % (2 * math.pi) - math.pi
+
+
+R_ELBOW_MOUNT = rot((0, 1, 0), math.pi / 2)        # the elbow body's quat in the MJCF
+
+
