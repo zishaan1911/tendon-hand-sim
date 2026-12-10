@@ -8,8 +8,8 @@ Seventh Axis Hand - simulation entry point.
   python run.py video <demo>      quick MuJoCo-rendered preview mp4 with a telemetry panel
   python run.py report            engineering design report -> output/design/report.md
   python run.py replay <motion.json>   re-run a saved teleop session offline at full fidelity
-  python run.py teleop [--source camera|synth] [--scene teleop|showcase]
-                                  drive the hand with your own hand through the webcam
+  python run.py teleop [--source camera|synth] [--scene teleop_arm|teleop|showcase]
+                                  drive the arm and hand with your own arm through the webcam
 
 demos: showcase (default), ball, can, egg
 

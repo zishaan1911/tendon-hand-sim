@@ -1,20 +1,27 @@
 """
 Webcam teleoperation of the simulated hand.
 
-    python run.py teleop                     webcam, hand on a gantry over a table of objects
-    python run.py teleop --scene showcase    webcam, hand on its stand (no gantry, no objects)
+    python run.py teleop                     webcam, your whole arm drives a robot arm over a table of objects
+    python run.py teleop --scene teleop      webcam, hand on an XYZ gantry instead (palm position moves it)
+    python run.py teleop --scene showcase    webcam, hand on its stand (no arm, no objects)
     python run.py teleop --source synth      no camera: a scripted synthetic user drives it
     python run.py teleop --headless --source synth --seconds 20 --video out.mp4   (offline check)
     python run.py teleop --save-motion my_session.json    then:  python run.py replay my_session.json
 
-Hold your hand up to the laptop camera, palm toward the screen, fingers up. The first second
-it sees your hand becomes the neutral pose (robot palm-down, wrist straight, gantry at home);
-press C to re-calibrate at any time. Move your hand up/down/left/right and toward/away from the
-screen to move the robot; turn it to turn the robot's wrist; pinch, grab, spread, point.
+Arm scene (default): sit back so the camera sees your shoulders, elbow and hand. The robot's
+shoulder, elbow, forearm roll and wrist copy yours, joint for joint, relative to your torso:
+reach forward and down to reach the table. Either arm works (a left arm drives it mirrored).
+Press C with your wrist straight to zero the wrist.
+
+Gantry scene: hold your hand up to the camera, palm toward the screen, fingers up. The first
+second it sees your hand becomes the neutral pose; press C to re-calibrate. Move your hand
+up/down/left/right and toward/away from the screen to move the gantry; turn it to turn the wrist.
+
+Both: pinch, grab, spread, point.
 
 Keys (camera window or MuJoCo viewer):
     C  calibrate (current pose = neutral)       W  wrist/roll follow on/off
-    P  position (gantry) follow on/off          F  freeze: hold the current pose
+    P  arm / gantry follow on/off               F  freeze: hold the current pose
     M  flip chirality (if fingers bend backwards; normally automatic)
     G  grip force: cycle gentle / normal / firm R  reset the scene
     Q / Esc  quit
@@ -452,7 +459,10 @@ def run_headless(scene="teleop_arm", seconds=20.0, video=None, hz=20000, verbose
 def main(argv):
     import argparse
     ap = argparse.ArgumentParser(prog="run.py teleop", description="webcam teleoperation of the simulated hand")
-    ap.add_argument("--scene", default="teleop", help="teleop (gantry + objects) or showcase (hand on its stand)")
+    ap.add_argument("--scene", default="teleop_arm",
+                    help="teleop_arm (your whole arm drives a robot arm; default), teleop (XYZ gantry) or showcase")
+    ap.add_argument("--pose-model", default="full", choices=["lite", "full", "heavy"],
+                    help="MediaPipe Pose model for the arm scene (lite: faster, less accurate)")
     ap.add_argument("--source", default="camera", choices=["camera", "synth"])
     ap.add_argument("--camera", type=int, default=0, help="camera index")
     ap.add_argument("--hz", type=int, default=10000, help="current-loop rate of the co-simulation")
@@ -466,7 +476,7 @@ def main(argv):
         run_headless(a.scene, a.seconds, a.video, save_motion=a.save_motion)
     else:
         run_live(a.scene, a.source, a.camera, a.hz, a.record, a.save_motion,
-                 seconds=a.seconds if "--seconds" in argv else None)
+                 seconds=a.seconds if "--seconds" in argv else None, pose_model=a.pose_model)
 
 
 if __name__ == "__main__":
