@@ -37,6 +37,8 @@ from hand import params as P
 from sim.cosim import CoSim
 from teleop.kinematics import HandKinematics
 from teleop.retarget import Retargeter
+from teleop.arm import ArmRetargeter, JOINTS as ARM_JOINTS
+from hand import build_mjcf
 
 # viewer camera: from behind and above the robot's shoulder, so your left/right/forward match its own
 VIEW = ((0.16, 0.02, 0.02), 0.62, -28.0, -58.0)
@@ -46,8 +48,8 @@ GRIP_LEVELS = [("gentle", 12.0, 15.0), ("normal", 45.0, 60.0), ("firm", 90.0, 11
 class TeleopController:
     """Turns retargeted human poses into firmware references, smoothly and within limits."""
 
-    def __init__(self, sim, retargeter, follow_wrist=True, follow_pos=True, grip=1, roll0_deg=None):
-        self.sim, self.rt = sim, retargeter
+    def __init__(self, sim, retargeter, follow_wrist=True, follow_pos=True, grip=1, roll0_deg=None, arm_rt=None):
+        self.sim, self.rt, self.arm_rt = sim, retargeter, arm_rt
         self.follow_wrist, self.follow_pos = follow_wrist, follow_pos
         self.frozen = False
         m = sim.m
@@ -59,6 +61,16 @@ class TeleopController:
         self.gantry_hi = np.array([m.actuator_ctrlrange[i][1] for i in self.gantry_ids]) if self.has_gantry else None
         self.gantry = np.zeros(3)
         self.gantry_target = np.zeros(3)
+        # whole-arm scene: four position-servoed arm joints, driven through a smoothed reference
+        self.has_arm = len(getattr(sim, "arm_act", {})) == len(ARM_JOINTS)
+        self.arm_ids = [sim.arm_act[n] for n in ARM_JOINTS] if self.has_arm else []
+        self.arm_home = np.array([build_mjcf.ARM_HOME[n] for n in ARM_JOINTS])
+        self.arm_target = self.arm_home.copy()
+        self.arm_f = self.arm_home.copy()
+        self.arm_v = np.zeros(len(ARM_JOINTS))
+        self.arm_wn = 2 * math.pi * 2.5       # arm reference bandwidth
+        self.arm_vmax = 3.0                   # rad/s
+        self.last_arm = None
         self.roll0 = math.radians(roll0_deg if roll0_deg is not None else float(np.degrees(sim.d.ctrl[sim.roll_id])))
         self.roll = self.roll0
         self.roll_target = self.roll0
@@ -142,6 +154,13 @@ class TeleopController:
             self.gantry += np.clip(self.gantry_target - self.gantry, -step, step)
             for k, i in enumerate(self.gantry_ids):
                 self.sim.d.ctrl[i] = self.gantry[k]
+        if self.has_arm:
+            # critically damped reference with a joint-speed limit: no steps into the servos
+            wn = self.arm_wn
+            acc = wn * wn * (self.arm_target - self.arm_f) - 2 * wn * self.arm_v
+            self.arm_v = np.clip(self.arm_v + acc * dt, -self.arm_vmax, self.arm_vmax)
+            self.arm_f += self.arm_v * dt
+            self.sim.d.ctrl[self.arm_ids] = self.arm_f
         self.roll += float(np.clip(self.roll_target - self.roll, -3.0 * dt, 3.0 * dt))
         self.sim.d.ctrl[self.sim.roll_id] = self.roll
 
