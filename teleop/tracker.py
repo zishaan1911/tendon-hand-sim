@@ -100,7 +100,7 @@ def ensure_pose_model(variant="full"):
 
 
 class CameraTracker:
-    def __init__(self, index=0, width=640, height=480, mirror=True, min_conf=0.5):
+    def __init__(self, index=0, width=640, height=480, mirror=True, min_conf=0.5, pose=False, pose_model="full"):
         import cv2
         import mediapipe as mp
         from mediapipe.tasks import python as mpt
@@ -124,6 +124,14 @@ class CameraTracker:
             min_hand_detection_confidence=min_conf, min_hand_presence_confidence=min_conf,
             min_tracking_confidence=min_conf)
         self.landmarker = vision.HandLandmarker.create_from_options(opts)
+        self.pose = None
+        if pose:
+            popts = vision.PoseLandmarkerOptions(
+                base_options=mpt.BaseOptions(model_asset_path=ensure_pose_model(pose_model)),
+                running_mode=vision.RunningMode.VIDEO, num_poses=1,
+                min_pose_detection_confidence=min_conf, min_pose_presence_confidence=min_conf,
+                min_tracking_confidence=min_conf)
+            self.pose = vision.PoseLandmarker.create_from_options(popts)
         self._obs = None
         self._frame = None
         self._lock = threading.Lock()
@@ -150,18 +158,28 @@ class CameraTracker:
             ts = int((t - self.t0) * 1000)
             ts = max(ts, last_ts + 1)
             last_ts = ts
-            res = self.landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts)
+            mimg = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+            res = self.landmarker.detect_for_video(mimg, ts)
+            pw = pimg = pvis = None
+            if self.pose is not None:
+                pres = self.pose.detect_for_video(mimg, ts)
+                if pres.pose_world_landmarks:
+                    pw = np.array([[p.x, p.y, p.z] for p in pres.pose_world_landmarks[0]])
+                    pimg = np.array([[p.x, p.y, p.z] for p in pres.pose_landmarks[0]])
+                    pvis = np.array([p.visibility if p.visibility is not None else 1.0 for p in pres.pose_landmarks[0]])
+                    draw_arm(frame, pimg, pvis)
             obs = None
+            world = img = None
+            hd = None
             if res.hand_landmarks:
-                lm = res.hand_landmarks[0]
-                wl = res.hand_world_landmarks[0]
-                img = np.array([[p.x, p.y, p.z] for p in lm])
-                world = np.array([[p.x, p.y, p.z] for p in wl])
+                img = np.array([[p.x, p.y, p.z] for p in res.hand_landmarks[0]])
+                world = np.array([[p.x, p.y, p.z] for p in res.hand_world_landmarks[0]])
                 hd = res.handedness[0][0] if res.handedness else None
+                draw_landmarks(frame, img)
+            if world is not None or pw is not None:
                 self.seq += 1
                 obs = Observation(world, img, hd.category_name if hd else "?", hd.score if hd else 0.0, t, self.seq,
-                                  frame.shape[1] / frame.shape[0])
-                draw_landmarks(frame, img)
+                                  frame.shape[1] / frame.shape[0], pw, pimg, pvis, self.mirror)
             dt = t - last
             last = t
             self.fps += (1.0 / max(dt, 1e-3) - self.fps) * 0.1
@@ -183,6 +201,8 @@ class CameraTracker:
         self.thread.join(timeout=1.0)
         self.cap.release()
         self.landmarker.close()
+        if self.pose is not None:
+            self.pose.close()
 
 
 class SynthTracker:
