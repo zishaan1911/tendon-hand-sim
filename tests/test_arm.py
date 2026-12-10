@@ -37,3 +37,47 @@ def test_arm_fk_matches_mujoco():
             assert np.allclose(q2, q, atol=1e-6) and np.allclose(wv, (roll, dev, flex), atol=1e-6)
 
 
+def _roundtrip(side=1, depth_scale=1.0, noise=0.0, **kw):
+    from teleop.kinematics import HandKinematics
+    from teleop.synth import ScriptedArmUser
+    u = ScriptedArmUser(HandKinematics(), side=side)
+    rt = ArmRetargeter(smooth=noise > 0, **kw)
+    rng = np.random.default_rng(1)
+    eq, ew = [], []
+    for k in range(int(u.T * 30)):
+        t = k / 30
+        pw, pimg, hw, himg, tr = u.sample(t, noise=noise, depth_scale=depth_scale, rng=rng)
+        a = rt(pw, None, hw, himg, pimg, t=t)
+        if k > 15:
+            eq.append(np.abs(a.q - tr["q"]))
+            ew.append(np.abs(np.array([a.roll, a.wrist_dev, a.wrist_flex]) - [tr["roll"], tr["dev"], tr["flex"]]))
+        assert a.side == side
+    return np.degrees(np.array(eq)), np.degrees(np.array(ew))
+
+
+@pytest.mark.parametrize("side", [1, -1])
+def test_arm_retarget_roundtrip(side):
+    """Exact landmarks (either arm, selfie-mirrored) -> the robot makes the same joint angles."""
+    eq, ew = _roundtrip(side)
+    # not exact: the depth assist's forearm-length prior (0.86 x upper arm) is 2 % short for
+    # this synthetic person, as it will be for real people of other proportions
+    assert np.median(eq, 0).max() < 0.5 and np.percentile(eq, 95) < 2.0, np.percentile(eq, 95, 0)
+    assert np.median(ew, 0).max() < 2.0 and np.percentile(ew, 95) < 2.0, np.percentile(ew, 95, 0)
+
+
+def test_depth_assist_recovers_flattened_depth():
+    """MediaPipe underestimates depth; bone-length depth must recover most of it."""
+    raw, _ = _roundtrip(depth_scale=0.6, depth_assist=0.0)
+    fixed, _ = _roundtrip(depth_scale=0.6)
+    assert np.percentile(fixed, 95, 0).max() < 0.5 * np.percentile(raw, 95, 0).max()
+    assert np.median(fixed, 0).max() < 2.0
+    # and it costs nothing when the depth is right
+    exact, _ = _roundtrip(depth_scale=1.0)
+    assert np.percentile(exact, 95) < 2.0
+
+
+def test_arm_retarget_noise():
+    """4 mm landmark noise (filtered): arm joints within a few degrees."""
+    eq, _ = _roundtrip(noise=0.004)
+    assert np.median(eq, 0).max() < 3.0, np.median(eq, 0)
+
