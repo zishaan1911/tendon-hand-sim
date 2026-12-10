@@ -81,3 +81,15 @@ def test_arm_retarget_noise():
     eq, _ = _roundtrip(noise=0.004)
     assert np.median(eq, 0).max() < 3.0, np.median(eq, 0)
 
+
+@pytest.mark.parametrize("side", [1, -1])
+def test_arm_teleop_picks_ball(side):
+    """Closed loop through the full co-simulation: a synthetic operator reaches over the ball with
+    their arm, grasps it, lifts it, carries it to the tray and lets go. Nothing else is disturbed."""
+    from teleop.app import run_headless
+    r = run_headless("teleop_arm", seconds=17.5, hz=4000, verbose=False, side=side)
+    assert r["max_lift_mm"]["ball"] > 80, r
+    assert max(v for k, v in r["max_lift_mm"].items() if k != "ball") < 3.0, r
+    bx, by, bz = r["final_pos_mm"]["ball"]
+    assert abs(bx - (-20)) < 50 and abs(by) < 50 and bz < 60, r          # in the tray
+    assert max(r["arm_err_deg_median"]) < 3.0, r
