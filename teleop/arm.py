@@ -184,3 +184,50 @@ class ArmRetargeter:
         self._calibrate = True
 
     # ------------------------------------------------------------------ helpers
+    def _choose_side(self, Pr, chains, hand_img, pose_img):
+        """Drive with the arm whose wrist is nearest the tracked hand (hysteresis: 5 frames)."""
+        left, right = chains
+        if hand_img is None or pose_img is None:
+            return
+        h = np.asarray(hand_img)[0, :2]
+        dl = np.linalg.norm(np.asarray(pose_img)[left[2], :2] - h)
+        dr = np.linalg.norm(np.asarray(pose_img)[right[2], :2] - h)
+        want = 1 if dr <= dl else -1
+        if not self._side_known:                 # first sight of the hand: no hysteresis
+            self.side, self._side_known = want, True
+        elif want != self.side:
+            self._side_votes += 1
+            if self._side_votes >= 5:
+                self.side, self._side_votes = want, 0
+                self.f_q.reset(); self.f_wrist.reset()
+        else:
+            self._side_votes = 0
+
+    def _depth_fix(self, a, b, key):
+        """Bone a->b in the robot-aligned frame (X = camera depth): replace part of the model's
+        depth by the one implied by the learned bone length and the measured camera-plane length."""
+        v = b - a
+        planar = math.hypot(v[1], v[2])
+        L3 = float(np.linalg.norm(v))
+        # true length = a high percentile of the camera-plane length seen over the last ~100 s
+        # (a bone parallel to the screen shows its full length; the percentile ignores outliers)
+        hist = self._planar[key]
+        hist.append(planar)
+        L = float(np.percentile(hist, 97)) if len(hist) >= 30 else L3
+        # anthropometric prior: elbow->wrist is ~0.86 x shoulder->elbow. The upper arm shows its
+        # full length whenever it hangs down; the forearm, held toward the screen, rarely does.
+        if key == "fore" and self.bone["upper"] is not None:
+            L = max(L, FORE_RATIO * self.bone["upper"])
+        L = max(L, planar)                                # never shorter than what the camera sees
+        self.bone[key] = L
+        if self.depth_assist <= 0:
+            return v
+        dx = math.copysign(math.sqrt(max(L * L - planar * planar, 0.0)), v[0])
+        # where the model says the bone is nearly in the camera plane its depth sign is a coin
+        # toss: trust the model there, and correct only bones it clearly sees out of plane
+        w = self.depth_assist * smoothstep(0.04 * L, 0.18 * L, abs(v[0]))
+        out = v.copy()
+        out[0] = v[0] + w * (dx - v[0])
+        return out
+
+    # ------------------------------------------------------------------ main
