@@ -213,6 +213,13 @@ def hud_lines(ctl, sim, tracker, rt_factor, extra=""):
     lines = [f"sim {rt_factor:4.2f}x real time   camera {tracker.fps:4.1f} fps   grip {GRIP_LEVELS[ctl.grip][0]}"]
     if r is not None:
         lines.append(f"pinch {r.pinch or '-':6s} {r.pinch_w:4.2f}   spread {r.spread:4.2f}   hand {'R' if r.chirality > 0 else 'L/mirror'}")
+    a = ctl.last_arm
+    if ctl.has_arm and a is not None:
+        q = np.degrees(a.q)
+        lines.append(f"{'right' if a.side > 0 else 'left (mirrored)'} arm  shoulder {q[0]:+4.0f} {q[1]:+4.0f} {q[2]:+4.0f}"
+                     f"  elbow {q[3]:4.0f}  roll {math.degrees(a.roll):+4.0f}  wrist {math.degrees(a.wrist_flex):+4.0f} {math.degrees(a.wrist_dev):+4.0f}"
+                     + ("" if a.arm_ok else "  ARM HIDDEN: holding"))
+    elif r is not None:
         lines.append(f"wrist flex {math.degrees(r.wrist_flex):+5.0f}  dev {math.degrees(r.wrist_dev):+5.0f}  roll {math.degrees(r.roll):+5.0f}"
                      f"   move {r.move[0] * 100:+4.0f} {r.move[1] * 100:+4.0f} {r.move[2] * 100:+4.0f} cm")
     lines.append(f"bus {sim.bus.v:5.2f} V {sim.bus.i_supply:4.1f} A   fingertips " + " ".join(f"{x:4.1f}" for x in sim.tactile) + " N")
@@ -222,7 +229,7 @@ def hud_lines(ctl, sim, tracker, rt_factor, extra=""):
     if not ctl.follow_wrist:
         flags.append("wrist off")
     if not ctl.follow_pos:
-        flags.append("position off")
+        flags.append("arm off" if ctl.has_arm else "position off")
     if flags or extra:
         lines.append("  ".join(flags) + ("  " + extra if extra else ""))
     return lines
