@@ -10,7 +10,7 @@ with your own hand through the laptop camera.
 
 ```powershell
 .venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\python run.py teleop          # control the hand with your hand (webcam)
+.venv\Scripts\python run.py teleop          # control the robot arm + hand with your own arm (webcam)
 .venv\Scripts\python run.py view            # watch the showcase demo live
 ```
 
@@ -18,7 +18,8 @@ with your own hand through the laptop camera.
 
 | command | what it does |
 |---|---|
-| `run.py teleop` | **webcam teleoperation**: hand on an XYZ gantry over a table of objects |
+| `run.py teleop` | **webcam teleoperation, whole arm**: your shoulder, elbow, forearm and wrist drive a robot arm carrying the hand over a table of objects |
+| `run.py teleop --scene teleop` | webcam teleop with the hand on an XYZ gantry instead (palm position moves it) |
 | `run.py teleop --scene showcase` | webcam teleop of the hand on its stand |
 | `run.py teleop --source synth` | same, driven by a scripted synthetic user (no camera) |
 | `run.py teleop --save-motion take.json` | record your session's motion... |
@@ -67,7 +68,7 @@ hand/          params.py (all physical numbers), actuation.py (15 motors), build
 electronics/   models.py (motors, bus, sensors), firmware.py (MCU loops), fastpath.py (numba)
 sim/           cosim.py (physics <-> electronics <-> firmware), demos.py, motion.py,
                bench.py, grasp_planner.py, quickvideo.py, record.py, report.py
-teleop/        tracker.py, retarget.py, kinematics.py, app.py, replay.py, synth.py
+teleop/        tracker.py, retarget.py, arm.py, kinematics.py, app.py, replay.py, synth.py
 render/        Blender studio pipeline (animate.py, compose_video.py, ...)
 tools/         design_report.py and asset helpers
 tests/         pytest suite
