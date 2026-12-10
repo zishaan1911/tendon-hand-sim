@@ -40,26 +40,61 @@ Tests: `.venv\Scripts\python -m pytest tests -q`
 
 ## Webcam teleoperation
 
+### Whole arm (default: `run.py teleop`)
+
+The hand rides on an anthropomorphic arm (3-axis shoulder + elbow, then the hand's own forearm
+roll and 2-axis wrist), and the arm copies yours joint for joint. Sit back far enough that the
+camera sees your shoulders, your elbow and your hand (about 1 m from a laptop). Then:
+
+* move your arm: the robot's shoulder and elbow make the same angles, relative to your torso.
+  Hold your forearm level and pointing at the screen to hold the robot's forearm level over the
+  table; reach forward and down to reach the objects
+* turn your forearm and bend your wrist: forearm roll and wrist follow, measured relative to
+  your forearm, so the robot's palm points where yours does
+* curl, spread, point, pinch: the fingers follow, as below
+* either arm works: a left arm drives the robot (a right arm) as its mirror image. The arm nearest
+  the tracked hand drives
+* press **C** with your wrist straight to zero the wrist; **P** sends the arm home and holds it
+
+If your elbow or wrist leaves the frame the arm holds still ("ARM HIDDEN" in the camera window)
+while the fingers carry on.
+
+### Gantry (`--scene teleop`)
+
 Hold your hand up to the camera, palm toward the screen, fingers up. The first frame it sees
-becomes the neutral pose; press **C** to re-calibrate. Then:
+becomes the neutral pose; press **C** to re-calibrate. Move your hand left/right, up/down,
+toward/away from the screen and the gantry moves the forearm; turn your hand and the wrist and
+forearm roll follow.
+
+### Both
 
 * curl, spread, point, pinch: the robot's fingers follow (a thumb-to-fingertip pinch snaps to a
   pre-solved robot pinch for that finger, so it actually closes)
-* turn your hand: wrist flexion, deviation and forearm roll follow
-* move your hand left/right, up/down, toward/away from the screen: the gantry moves the arm
 
-Keys: **C** calibrate · **W** wrist follow · **P** position follow · **F** freeze ·
+Keys: **C** calibrate · **W** wrist follow · **P** arm/gantry follow · **F** freeze ·
 **G** grip force (gentle / normal / firm) · **M** flip chirality · **R** reset · **Q** quit.
 
 Left hands work too (the robot mirrors them). Everything goes through the full co-simulation, so
-grabbing the can shows up as real motor current, bus sag and winding heat.
+grabbing the can shows up as real motor current, bus sag and winding heat. The arm itself is an
+idealised position-servoed arm (gravity-compensated, torque-limited), not co-simulated.
 
-How it works: `teleop/tracker.py` runs MediaPipe's hand landmarker in a background thread;
-`teleop/retarget.py` turns the 21 landmarks into robot joint angles (finger bend angles, a
-lookup of the robot thumb's own kinematics, palm orientation relative to calibration, palm
-image position and scale); `teleop/app.py` filters those into smooth cable-position references
-for the firmware. `tests/test_retarget.py` checks the retargeting round-trip on synthetic hands
-(fingers within 1°, thumb within 4°, mirrored hands identical).
+How it works: `teleop/tracker.py` runs MediaPipe's hand landmarker (and, for the arm, MediaPipe
+Pose) in a background thread. `teleop/retarget.py` turns the 21 hand landmarks into finger joint
+angles (bend angles, a lookup of the robot thumb's own kinematics) and, for the gantry, palm
+orientation relative to calibration and palm image position and scale. `teleop/arm.py` turns
+Pose's shoulder, elbow and wrist into the arm's joint angles (analytic inverse of the robot's
+own chain, in a torso frame from your shoulder line) and the palm's orientation relative to the
+robot's forearm into roll and wrist angles. Monocular depth is the weak axis, and it matters most
+when your forearm points at the screen, so each bone's depth is partly re-derived from its
+length (learned from the frames where it lies across the image) and its on-screen length.
+`teleop/app.py` filters all of it into smooth references: cable positions for the firmware,
+speed-limited joint references for the arm.
+
+Tests: `tests/test_retarget.py` checks the hand retargeting round trip on synthetic hands
+(fingers within 1°, thumb within 4°, mirrored hands identical). `tests/test_arm.py` checks that
+the analytic arm matches the MuJoCo model, that both arms retarget within 0.5° median, that depth
+flattened to 60 % is mostly recovered, and that a synthetic operator, with either arm, picks the
+ball up through the full co-simulation and puts it in the tray without touching anything else.
 
 ## Layout
 
