@@ -103,21 +103,38 @@ class TeleopController:
         return GRIP_LEVELS[self.grip][0]
 
     def on_observation(self, obs):
-        r = self.rt(obs.world, obs.image, t=obs.t, aspect=getattr(obs, "aspect", 4 / 3))
-        self.last = r
+        r = None
+        if obs.world is not None:
+            r = self.rt(obs.world, obs.image, t=obs.t, aspect=getattr(obs, "aspect", 4 / 3))
+            self.last = r
+        a = None
+        if self.has_arm and self.arm_rt is not None and getattr(obs, "pose_world", None) is not None:
+            a = self.arm_rt(obs.pose_world, obs.pose_vis, obs.world, obs.image, obs.pose_image, t=obs.t,
+                            mirrored=getattr(obs, "mirrored", True))
+            self.last_arm = a
         self.last_obs_t = obs.t
-        if self.frozen:
+        if self.frozen or (r is None and a is None):
             return r
-        pose = dict(r.pose)
+        pose = dict(r.pose) if r is not None else {k: v for k, v in self.pose.items() if not k.startswith("wrist")}
         if self.follow_wrist:
-            lo, hi = self.wrist_range["wrist_flex"]
-            pose["wrist_flex"] = float(np.clip(r.wrist_flex, lo, hi))
-            lo, hi = self.wrist_range["wrist_dev"]
-            pose["wrist_dev"] = float(np.clip(r.wrist_dev, lo, hi))
-            self.roll_target = float(np.clip(self.roll0 + r.roll, -0.2, math.pi + 0.2))
+            if self.has_arm:
+                # absolute: the palm relative to the robot's own forearm, from the arm retargeter
+                if a is not None:
+                    pose["wrist_flex"], pose["wrist_dev"] = a.wrist_flex, a.wrist_dev
+                    self.roll_target = a.roll
+                else:
+                    pose["wrist_flex"], pose["wrist_dev"] = self.pose.get("wrist_flex", 0.0), self.pose.get("wrist_dev", 0.0)
+            elif r is not None:
+                pose["wrist_flex"], pose["wrist_dev"] = r.wrist_flex, r.wrist_dev
+                self.roll_target = float(np.clip(self.roll0 + r.roll, -0.2, math.pi + 0.2))
+            for j in ("wrist_flex", "wrist_dev"):
+                lo, hi = self.wrist_range[j]
+                pose[j] = float(np.clip(pose[j], lo, hi))
         self.pose = pose
         self.x_target = self.sim.joint_targets_to_x(pose)
-        if self.has_gantry and self.follow_pos:
+        if self.has_arm and self.follow_pos and a is not None:
+            self.arm_target = a.q.copy()
+        if self.has_gantry and self.follow_pos and r is not None:
             self.gantry_target = np.clip(r.move, self.gantry_lo, self.gantry_hi)
         self.motion.append({"t": round(float(self.sim.time), 4), "pose": {k: round(float(v), 5) for k, v in pose.items()},
                             "roll": round(self.roll_target, 5), "gantry": [round(float(g), 5) for g in self.gantry_target],
